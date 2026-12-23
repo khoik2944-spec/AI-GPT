@@ -73,7 +73,7 @@ export default function App() {
     }
 
     if (!API_BASE) {
-      setError('Liên kết này là trang xem, không phải tệp video trực tiếp. Máy chủ phân tích liên kết chưa được kết nối. Các link YouTube/TikTok cần backend riêng và chỉ xử lý nguồn được phép tải; GitHub Pages không thể tự lấy video từ mọi nền tảng.');
+      setError('Đã nhận link ' + platformName(trimmed) + ', nhưng website hiện chưa có máy chủ xử lý link trang xem. Đây không phải lỗi bạn dán link sai. Hiện chỉ xử lý được link tệp video trực tiếp như .mp4 khi máy chủ nguồn cho phép truy cập.');
       return;
     }
 
@@ -161,7 +161,7 @@ export default function App() {
     </section>}
 
     <section className="how-panel">
-      <div className="panel-heading"><span>01</span><h3>DÙNG VỚI PHÍM TẮT IPHONE</h3></div>
+      <div className="panel-heading"><span>01</span><h3>TẠO PHÍM TẮT IPHONE</h3></div>
       <ol><li>Mở ứng dụng Phím tắt, tạo phím tắt mới và bật “Hiển thị trong bảng chia sẻ”.</li><li>Thêm hành động “Lấy URL từ Đầu vào phím tắt”, sau đó “Mã hóa URL”.</li><li>Thêm hành động Văn bản với địa chỉ website này, nối `?url=` và kết quả đã mã hóa; cuối cùng thêm “Mở URL”.</li><li>Khi xem video, bấm Chia sẻ → chọn phím tắt. Website tự nhận link và kiểm tra.</li></ol>
       <button className="copy-shortcut-btn" onClick={copyShortcutUrl} disabled={!link.trim()}><Clipboard size={16}/>{copied ? 'ĐÃ SAO CHÉP LINK MỞ WEB' : 'SAO CHÉP LINK MỞ WEB VỚI URL NÀY'}</button>
     </section>
