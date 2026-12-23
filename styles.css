@@ -34,3 +34,21 @@ footer{padding-top:12px;border-top:1px solid #ffffff13;font-size:8px;color:#646d
 @media(max-width:620px){.stage{padding:12px 10px 10px;min-height:100svh}.topbar{font-size:8px}.top-actions{font-size:7px}.workspace{display:flex;flex:1;gap:0;padding:12px 0 8px}.phone-wrap{width:min(78vw,360px);max-height:calc(100svh - 100px)}.phone{max-height:calc(100svh - 100px);border-radius:49px}.bezel{border-radius:43px}.screen{border-radius:38px}.controls-info{display:none}footer{font-size:7px}.lock-clock{font-size:clamp(70px,18vw,95px)}}
 @media(max-height:650px) and (min-width:621px){.phone-wrap{width:270px}.phone{max-height:75svh}.workspace{padding:10px 0}.side-info h1{font-size:29px}.quick-specs{margin-top:15px}.tip{margin-top:13px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+/* Size and touch interaction refinement */
+.phone-wrap{width:min(100%,410px)}
+.phone{max-height:min(84svh,820px)}
+.screen{touch-action:pan-y pinch-zoom}
+@media(max-width:900px){.workspace{grid-template-columns:minmax(0,1fr) minmax(0,410px) minmax(0,1fr);gap:18px}.phone-wrap{width:min(100%,410px)}}
+@media(max-width:620px){
+  .stage{padding:8px 5px 6px}
+  .topbar{padding:0 5px}
+  .workspace{padding:5px 0 2px}
+  .phone-wrap{width:min(94vw,430px);max-height:calc(100svh - 72px)}
+  .phone{max-height:calc(100svh - 72px);border-radius:48px}
+  .bezel{border-radius:42px}
+  .screen{border-radius:37px}
+  footer{display:none}
+}
+@media(max-height:720px) and (max-width:620px){
+  .phone-wrap,.phone{max-height:calc(100svh - 60px)}
+}
