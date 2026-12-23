@@ -1,39 +1,336 @@
-import {useEffect,useRef,useState} from 'react';
-import {FilesetResolver,ImageSegmenter} from '@mediapipe/tasks-vision';
-import {Upload,Play,Pause,Download,Scissors,SlidersHorizontal,UserRound,Image as ImageIcon,RefreshCw,AlertCircle,CheckCircle2,LoaderCircle,Film} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { Upload, Play, Pause, Download, Scissors, SlidersHorizontal, UserRound, RefreshCw, AlertCircle, CheckCircle2, LoaderCircle, Film, X, Smartphone } from 'lucide-react';
 
-type Mode='chroma'|'ai'|'hybrid';
-export default function App(){
- const videoRef=useRef<HTMLVideoElement>(null), canvasRef=useRef<HTMLCanvasElement>(null), segmenter=useRef<ImageSegmenter|null>(null), raf=useRef<number>(0), recorder=useRef<MediaRecorder|null>(null), chunks=useRef<Blob[]>([]);
- const [file,setFile]=useState<File|null>(null),[url,setUrl]=useState(''),[mode,setMode]=useState<Mode>('chroma'),[keyColor,setKeyColor]=useState('#00ff00'),[similarity,setSimilarity]=useState(38),[softness,setSoftness]=useState(22),[spill,setSpill]=useState(45),[threshold,setThreshold]=useState(35),[bg,setBg]=useState('transparent'),[busy,setBusy]=useState(false),[aiReady,setAiReady]=useState(false),[status,setStatus]=useState('Chọn video để bắt đầu'),[exporting,setExporting]=useState(false),[progress,setProgress]=useState(0),[error,setError]=useState('');
- const [playing,setPlaying]=useState(false);
- useEffect(()=>()=>{cancelAnimationFrame(raf.current);segmenter.current?.close();if(url)URL.revokeObjectURL(url)},[]);
- async function loadAI(){if(segmenter.current)return;setBusy(true);setStatus('Đang tải mô hình AI…');setError('');try{const vision=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');segmenter.current=await ImageSegmenter.createFromOptions(vision,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',delegate:'GPU'},runningMode:'VIDEO',outputCategoryMask:true,outputConfidenceMasks:false});setAiReady(true);setStatus('AI segmentation đã sẵn sàng');}catch(e){setError('Không tải được mô hình AI. Kiểm tra mạng hoặc thử lại. Chế độ Chroma Key vẫn hoạt động.');setStatus('AI chưa khả dụng');}finally{setBusy(false)}}
- function choose(f?:File){if(!f)return;if(!f.type.startsWith('video/')){setError('Vui lòng chọn tệp video.');return;}if(url)URL.revokeObjectURL(url);const u=URL.createObjectURL(f);setFile(f);setUrl(u);setError('');setProgress(0);setStatus('Video đã tải — nhấn phát để xem kết quả');}
- function renderFrame(){const v=videoRef.current,c=canvasRef.current;if(!v||!c||v.readyState<2){raf.current=requestAnimationFrame(renderFrame);return;}const w=v.videoWidth,h=v.videoHeight;if(!w||!h){raf.current=requestAnimationFrame(renderFrame);return;}if(c.width!==w||c.height!==h){c.width=w;c.height=h;}const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)return;ctx.drawImage(v,0,0,w,h);const frame=ctx.getImageData(0,0,w,h),d=frame.data;let mask:Uint8Array|undefined;
- if((mode==='ai'||mode==='hybrid')&&segmenter.current){try{const result=segmenter.current.segmentForVideo(v,Math.round(v.currentTime*1000));mask=result.categoryMask?.getAsUint8Array();}catch{}}
- const kr=parseInt(keyColor.slice(1,3),16),kg=parseInt(keyColor.slice(3,5),16),kb=parseInt(keyColor.slice(5,7),16);
- for(let p=0,i=0;p<d.length;p+=4,i++){const r=d[p],g=d[p+1],b=d[p+2];const chroma=Math.max(0,Math.min(1,(g-Math.max(r,b)+similarity)/Math.max(1,similarity+softness)));let alpha=1;if(mode!=='ai'){const dist=Math.sqrt((r-kr)**2+(g-kg)**2+(b-kb)**2);const edge=Math.max(0,Math.min(1,(dist-similarity*2)/(softness*3+1)));alpha=Math.max(0,Math.min(1,edge));if(bg==='transparent')alpha=1-alpha;else alpha=1-alpha*0.95;if(spill>0&&g>r&&g>b){const amt=Math.min(1,spill/100*(1-alpha));d[p+1]=Math.max(0,g-amt*Math.min(g-Math.max(r,b),90));}}if(mask&&mode!=='chroma'){const person=mask[i]===0?1:0;alpha=mode==='ai'?person:Math.max(alpha,person);}d[p+3]=Math.round(d[p+3]*alpha);}
- ctx.putImageData(frame,0,0);
- if(bg!=='transparent'){ctx.globalCompositeOperation='destination-over';ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);ctx.globalCompositeOperation='source-over';}
- raf.current=requestAnimationFrame(renderFrame);
- }
- function onPlay(){const v=videoRef.current;if(!v)return;v.play();setPlaying(true);cancelAnimationFrame(raf.current);raf.current=requestAnimationFrame(renderFrame);}
- function onPause(){videoRef.current?.pause();setPlaying(false);cancelAnimationFrame(raf.current);}
- async function exportVideo(){const c=canvasRef.current,v=videoRef.current;if(!c||!v||!file)return;const mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':'video/webm';if(!MediaRecorder.isTypeSupported(mime)){setError('Trình duyệt không hỗ trợ xuất WebM bằng MediaRecorder. Hãy thử Chrome hoặc Edge.');return;}setExporting(true);setProgress(0);chunks.current=[];const stream=c.captureStream(30);const audio=(v as HTMLVideoElement & {captureStream?:()=>MediaStream}).captureStream?.().getAudioTracks()??[];audio.forEach(t=>stream.addTrack(t));const rec=new MediaRecorder(stream,{mimeType:mime});recorder.current=rec;rec.ondataavailable=e=>{if(e.data.size)chunks.current.push(e.data)};rec.onstop=()=>{const blob=new Blob(chunks.current,{type:'video/webm'}),a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=(file.name.replace(/\.[^.]+$/,'')||'chroma-export')+'.webm';a.click();URL.revokeObjectURL(u);setExporting(false);setProgress(100);setStatus('Xuất video hoàn tất');};const duration=v.duration||1;const wasPlaying=!v.paused;v.currentTime=0;await new Promise(r=>v.addEventListener('seeked',r,{once:true}));if(!wasPlaying)onPlay();rec.start(250);const tick=()=>{if(!recorder.current||rec.state!=='recording')return;setProgress(Math.min(99,Math.round(v.currentTime/duration*100)));if(v.ended){rec.stop();stream.getTracks().forEach(t=>t.stop());}else requestAnimationFrame(tick)};onPlay();requestAnimationFrame(tick);}
- function cancelExport(){if(recorder.current?.state==='recording')recorder.current.stop();setExporting(false);}
- return <main className="app"><header className="top"><div className="brand"><div className="brandmark"><Scissors size={21}/></div><div><b>CHROMA <span>AI STUDIO</span></b><small>VIDEO BACKGROUND LAB</small></div></div><div className="topright"><span className="local"><i/> XỬ LÝ TRÊN THIẾT BỊ</span><a href="https://github.com/khoik2944-spec/AI-GPT" target="_blank">GitHub ↗</a></div></header>
- <section className="intro"><div><div className="eyebrow">CREATIVE TOOLS / 01</div><h1>Remove the background.<br/><em>Keep the magic.</em></h1><p>Tách nền video bằng Chroma Key hoặc AI segmentation ngay trong trình duyệt. Tệp video không được tải lên máy chủ.</p></div><div className="intro-icon"><Film size={68} strokeWidth={1}/></div></section>
- <section className="workspace"><div className="preview-col"><div className="section-head"><div><span className="num">01</span><b>CANVAS PREVIEW</b></div><span className="live"><i/> LIVE</span></div><div className="preview checker">{file?<><canvas ref={canvasRef}/><video ref={videoRef} src={url} className="source-video" playsInline muted onLoadedMetadata={()=>{const v=videoRef.current;if(v&&canvasRef.current){canvasRef.current.width=v.videoWidth;canvasRef.current.height=v.videoHeight;cancelAnimationFrame(raf.current);raf.current=requestAnimationFrame(renderFrame);}}} onSeeked={()=>{cancelAnimationFrame(raf.current);raf.current=requestAnimationFrame(renderFrame)}} onEnded={()=>setPlaying(false)}/></>:<div className="empty"><div className="upload-icon"><Upload size={28}/></div><b>Drop your video here</b><span>MP4, MOV, WebM · Chỉ video</span><label className="primary-btn">CHỌN VIDEO<input type="file" accept="video/*" onChange={e=>choose(e.target.files?.[0])}/></label></div>}</div>
- <div className="transport"><button className="play" onClick={()=>playing?onPause():onPlay()} disabled={!file}>{playing?<Pause size={17}/>:<Play size={17} fill="currentColor"/>}</button><span className="time">{videoRef.current?new Date((videoRef.current.currentTime||0)*1000).toISOString().slice(14,19):'00:00'} / {videoRef.current&&Number.isFinite(videoRef.current.duration)?new Date(videoRef.current.duration*1000).toISOString().slice(14,19):'00:00'}</span><input aria-label="Seek video" type="range" min="0" max={videoRef.current?.duration||100} step=".05" value={videoRef.current?.currentTime||0} onChange={e=>{if(videoRef.current)videoRef.current.currentTime=Number(e.target.value)}}/><button className="icon-btn" title="Chọn video khác" onClick={()=>document.getElementById('replace-video')?.click()}><RefreshCw size={16}/></button><input id="replace-video" hidden type="file" accept="video/*" onChange={e=>choose(e.target.files?.[0])}/></div>
- <div className="fileline"><span><Film size={15}/>{file?file.name:'Chưa có video'}</span><span>{file?(file.size/1024/1024).toFixed(1)+' MB':'—'}</span></div></div>
- <aside className="controls"><div className="section-head"><div><span className="num">02</span><b>BACKGROUND ENGINE</b></div><SlidersHorizontal size={16}/></div><div className="mode-tabs"><button className={mode==='chroma'?'active':''} onClick={()=>setMode('chroma')}>CHROMA KEY</button><button className={mode==='ai'?'active':''} onClick={()=>{setMode('ai');if(!aiReady)loadAI()}}>AI CUTOUT</button><button className={mode==='hybrid'?'active':''} onClick={()=>{setMode('hybrid');if(!aiReady)loadAI()}}>HYBRID</button></div>
- <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady?'Model ready · GPU delegate':'Tách người khỏi nền bằng mô hình selfie'}</small></div><button onClick={loadAI} disabled={busy||aiReady}>{busy?<LoaderCircle className="spin" size={16}/>:aiReady?<CheckCircle2 size={17}/>:<Download size={16}/>}</button></div>
- <div className="control-group"><div className="group-title">KEY COLOR <span>01</span></div><div className="color-row"><input type="color" value={keyColor} onChange={e=>setKeyColor(e.target.value)}/><div><b>{keyColor.toUpperCase()}</b><small>Chọn màu phông cần loại bỏ</small></div><button className="preset" onClick={()=>setKeyColor('#00ff00')}>GREEN</button><button className="preset" onClick={()=>setKeyColor('#0000ff')}>BLUE</button></div></div>
- <div className="control-group"><div className="group-title">KEY PARAMETERS <span>02</span></div><Slider label="Similarity" value={similarity} set={setSimilarity} hint="Độ nhạy nhận diện màu"/><Slider label="Edge softness" value={softness} set={setSoftness} hint="Làm mềm đường viền"/><Slider label="Spill suppression" value={spill} set={setSpill} hint="Giảm ám màu xanh trên chủ thể"/></div>
- <div className="control-group"><div className="group-title">OUTPUT BACKGROUND <span>03</span></div><div className="bg-options"><button className={bg==='transparent'?'selected':''} onClick={()=>setBg('transparent')}><span className="checker-mini"/>Transparent</button><button className={bg==='#111827'?'selected':''} onClick={()=>setBg('#111827')}><span style={{background:'#111827'}}/>Dark</button><button className={bg==='#ffffff'?'selected':''} onClick={()=>setBg('#ffffff')}><span style={{background:'#fff'}}/>White</button></div></div>
- {error&&<div className="error"><AlertCircle size={16}/>{error}</div>}<div className="status">{busy?<LoaderCircle className="spin" size={15}/>:<CheckCircle2 size={15}/>} {status}</div>
- <button className="export-btn" disabled={!file||exporting} onClick={exportVideo}>{exporting?<><LoaderCircle className="spin"/> ĐANG XUẤT {progress}%</>:<><Download size={18}/> EXPORT VIDEO <span>WEBM</span></>}</button>{exporting&&<button className="cancel" onClick={cancelExport}>Hủy xuất</button>}<div className="disclaimer">Lưu ý: xuất alpha trong WebM phụ thuộc trình phát. Bản hiện tại xuất WebM bằng MediaRecorder; không xuất MP4/MOV có alpha.</div>
- </aside></section><footer><span>CHROMA AI STUDIO <b>·</b> BROWSER-BASED VIDEO TOOLKIT</span><span>BUILT FOR CREATORS <b>2026</b></span></footer></main>
+type Mode = 'chroma' | 'ai' | 'hybrid';
+const MAX_PREVIEW_EDGE = 1280;
+const formatTime = (seconds: number) => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+  const s = Math.floor(seconds);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+export default function App() {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const segmenter = useRef<ImageSegmenter | null>(null);
+  const raf = useRef<number>(0);
+  const urlRef = useRef('');
+  const recorder = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const lastFrame = useRef(-1);
+
+  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState('');
+  const [mode, setMode] = useState<Mode>('chroma');
+  const [keyColor, setKeyColor] = useState('#00ff00');
+  const [similarity, setSimilarity] = useState(38);
+  const [softness, setSoftness] = useState(22);
+  const [spill, setSpill] = useState(45);
+  const [bg, setBg] = useState('transparent');
+  const [busy, setBusy] = useState(false);
+  const [aiReady, setAiReady] = useState(false);
+  const [status, setStatus] = useState('Chọn video để bắt đầu');
+  const [exporting, setExporting] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+  const [playing, setPlaying] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [videoReady, setVideoReady] = useState(false);
+
+  const stopLoop = useCallback(() => {
+    if (raf.current) cancelAnimationFrame(raf.current);
+    raf.current = 0;
+  }, []);
+
+  const renderFrame = useCallback(() => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    const sourceW = video.videoWidth;
+    const sourceH = video.videoHeight;
+    if (!sourceW || !sourceH) return;
+
+    // Keep mobile Safari responsive: process a capped preview resolution, not 4K source frames.
+    const scale = Math.min(1, MAX_PREVIEW_EDGE / Math.max(sourceW, sourceH));
+    const width = Math.max(1, Math.round(sourceW * scale));
+    const height = Math.max(1, Math.round(sourceH * scale));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, width, height);
+
+    let frame: ImageData;
+    try { frame = ctx.getImageData(0, 0, width, height); }
+    catch { setError('Safari không thể xử lý khung hình này. Hãy thử video MP4 (H.264).'); return; }
+    const pixels = frame.data;
+    let mask: Uint8Array | undefined;
+    let maskW = 0;
+    let maskH = 0;
+
+    if ((mode === 'ai' || mode === 'hybrid') && segmenter.current) {
+      try {
+        const result = segmenter.current.segmentForVideo(video, Math.round(video.currentTime * 1000));
+        const categoryMask = result.categoryMask;
+        if (categoryMask) {
+          mask = categoryMask.getAsUint8Array();
+          maskW = categoryMask.width;
+          maskH = categoryMask.height;
+        }
+        result.close();
+      } catch { /* Keep chroma processing available if AI inference skips a frame. */ }
+    }
+
+    const kr = parseInt(keyColor.slice(1, 3), 16);
+    const kg = parseInt(keyColor.slice(3, 5), 16);
+    const kb = parseInt(keyColor.slice(5, 7), 16);
+    const threshold = 35 + similarity * 1.7;
+    const feather = Math.max(4, softness * 1.25);
+    for (let y = 0, i = 0; y < height; y++) {
+      const my = mask && maskH ? Math.min(maskH - 1, Math.floor(y * maskH / height)) : 0;
+      for (let x = 0; x < width; x++, i++) {
+        const p = i * 4;
+        const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2];
+        const distance = Math.sqrt((r - kr) ** 2 + (g - kg) ** 2 + (b - kb) ** 2);
+        const t = Math.max(0, Math.min(1, (distance - threshold) / feather));
+        let alpha = t * t * (3 - 2 * t); // 0 = keyed background, 1 = foreground
+
+        if (mask && (mode === 'ai' || mode === 'hybrid')) {
+          const mx = Math.min(maskW - 1, Math.floor(x * maskW / width));
+          const person = mask[my * maskW + mx] > 0 ? 1 : 0;
+          alpha = mode === 'ai' ? person : Math.max(alpha, person);
+        }
+        if (mode === 'ai' && !mask) alpha = 1;
+
+        if (spill > 0 && alpha > 0 && g > r && g > b) {
+          const amount = Math.min(1, (spill / 100) * (1 - alpha) * 1.5);
+          pixels[p + 1] = Math.max(0, g - amount * Math.max(0, g - Math.max(r, b)));
+        }
+        pixels[p + 3] = Math.round(pixels[p + 3] * alpha);
+      }
+    }
+    ctx.putImageData(frame, 0, 0);
+    if (bg !== 'transparent') {
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }, [mode, keyColor, similarity, softness, spill, bg]);
+
+  const drawOnce = useCallback(() => {
+    stopLoop();
+    renderFrame();
+  }, [renderFrame, stopLoop]);
+
+  const startLoop = useCallback(() => {
+    stopLoop();
+    const tick = () => {
+      renderFrame();
+      const video = videoRef.current;
+      if (video && !video.paused && !video.ended) raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+  }, [renderFrame, stopLoop]);
+
+  useEffect(() => {
+    if (videoReady) drawOnce();
+  }, [videoReady, drawOnce]);
+
+  useEffect(() => {
+    drawOnce();
+  }, [mode, keyColor, similarity, softness, spill, bg, drawOnce]);
+
+  useEffect(() => () => {
+    stopLoop();
+    segmenter.current?.close();
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  }, [stopLoop]);
+
+  async function loadAI() {
+    if (segmenter.current || busy) return;
+    setBusy(true); setStatus('Đang tải mô hình AI…'); setError('');
+    try {
+      const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+      const options = {
+        baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite' },
+        runningMode: 'VIDEO' as const,
+        outputCategoryMask: true,
+        outputConfidenceMasks: false
+      };
+      try {
+        segmenter.current = await ImageSegmenter.createFromOptions(vision, { ...options, baseOptions: { ...options.baseOptions, delegate: 'GPU' } });
+      } catch {
+        segmenter.current = await ImageSegmenter.createFromOptions(vision, options);
+      }
+      setAiReady(true); setStatus('AI đã sẵn sàng · tách người khỏi nền');
+      drawOnce();
+    } catch {
+      setError('Không tải được mô hình AI. Kiểm tra mạng; Chroma Key vẫn dùng bình thường.');
+      setStatus('AI chưa khả dụng');
+    } finally { setBusy(false); }
+  }
+
+  function choose(f?: File) {
+    if (!f) return;
+    if (f.type && !f.type.startsWith('video/')) {
+      setError('Tệp này không được nhận diện là video. Hãy chọn video MP4 hoặc MOV.'); return;
+    }
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    stopLoop();
+    const nextUrl = URL.createObjectURL(f);
+    urlRef.current = nextUrl;
+    setFile(f); setUrl(nextUrl); setVideoReady(false); setPlaying(false);
+    setDuration(0); setCurrentTime(0); setProgress(0); setError('');
+    setStatus('Đang nạp video…');
+    lastFrame.current = -1;
+  }
+
+  async function playVideo() {
+    const video = videoRef.current;
+    if (!video || !videoReady) { setError('Video chưa tải xong. Chờ một chút rồi thử lại.'); return; }
+    try { await video.play(); setError(''); }
+    catch {
+      setError('Safari chưa phát được video. Hãy chạm nút phát lần nữa hoặc thử video MP4 H.264.');
+    }
+  }
+
+  function pauseVideo() {
+    videoRef.current?.pause();
+    stopLoop();
+  }
+
+  function seek(value: number) {
+    const video = videoRef.current;
+    if (!video || !videoReady) return;
+    video.currentTime = value;
+    setCurrentTime(value);
+  }
+
+  async function exportVideo() {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || !file || !videoReady) return;
+    if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+      setError('Safari trên thiết bị này chưa hỗ trợ xuất video trực tiếp. Bạn vẫn có thể xem trước và chỉnh phông.');
+      return;
+    }
+    const candidates = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+    const mimeType = candidates.find(type => MediaRecorder.isTypeSupported(type));
+    if (!mimeType) { setError('Trình duyệt không hỗ trợ định dạng xuất video khả dụng.'); return; }
+
+    setExporting(true); setProgress(0); setError(''); chunks.current = [];
+    const stream = canvas.captureStream(24);
+    const mediaRecorder = new MediaRecorder(stream, { mimeType });
+    recorder.current = mediaRecorder;
+    mediaRecorder.ondataavailable = event => { if (event.data.size) chunks.current.push(event.data); };
+    mediaRecorder.onerror = () => { setError('Có lỗi khi xuất video. Hãy thử video ngắn hơn.'); setExporting(false); };
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(chunks.current, { type: mimeType });
+      const outputUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = outputUrl;
+      anchor.download = `${file.name.replace(/\.[^.]+$/, '') || 'chroma-export'}.${mimeType.includes('mp4') ? 'mp4' : 'webm'}`;
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(outputUrl), 30000);
+      stream.getTracks().forEach(track => track.stop());
+      setExporting(false); setProgress(100); setStatus('Đã tạo tệp video');
+    };
+
+    try {
+      video.pause(); video.currentTime = 0;
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error('seek timeout')), 8000);
+        video.addEventListener('seeked', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+      });
+      drawOnce();
+      mediaRecorder.start(500);
+      await video.play();
+      const update = () => {
+        if (!recorder.current || mediaRecorder.state !== 'recording') return;
+        setProgress(Math.min(99, Math.round((video.currentTime / (video.duration || 1)) * 100)));
+        if (video.ended) { mediaRecorder.stop(); stopLoop(); }
+        else requestAnimationFrame(update);
+      };
+      startLoop(); requestAnimationFrame(update);
+    } catch {
+      if (mediaRecorder.state === 'recording') mediaRecorder.stop();
+      else { stream.getTracks().forEach(track => track.stop()); setExporting(false); }
+      setError('Không thể bắt đầu xuất. Hãy nhấn phát video trước rồi thử lại.');
+    }
+  }
+
+  function cancelExport() {
+    if (recorder.current?.state === 'recording') recorder.current.stop();
+    setExporting(false);
+  }
+
+  const onVideoError = () => {
+    const code = videoRef.current?.error?.code;
+    const reason = code === 4
+      ? 'Định dạng hoặc codec video không được Safari hỗ trợ. Hãy chuyển video sang MP4 H.264.'
+      : 'Safari không đọc được tệp video này. Hãy chọn lại hoặc thử MP4 H.264.';
+    setVideoReady(false); setPlaying(false); stopLoop(); setError(reason); setStatus('Không thể giải mã video');
+  };
+
+  return <main className="app">
+    <header className="top">
+      <div className="brand"><div className="brandmark"><Scissors size={21}/></div><div><b>CHROMA <span>AI STUDIO</span></b><small>VIDEO BACKGROUND LAB</small></div></div>
+      <div className="topright"><span className="local"><i/> XỬ LÝ TRÊN THIẾT BỊ</span><a href="https://github.com/khoik2944-spec/AI-GPT" target="_blank" rel="noreferrer">GitHub ↗</a></div>
+    </header>
+
+    <section className="intro"><div><div className="eyebrow">CREATIVE TOOLS / 01</div><h1>Remove the background.<br/><em>Keep the magic.</em></h1><p>Tách nền video bằng Chroma Key hoặc AI segmentation ngay trong trình duyệt. Video được xử lý trực tiếp trên thiết bị của bạn.</p></div><div className="intro-icon"><Film size={68} strokeWidth={1}/></div></section>
+
+    <section className="workspace">
+      <div className="preview-col">
+        <div className="section-head"><div><span className="num">01</span><b>CANVAS PREVIEW</b></div><span className="live"><i/> {videoReady ? 'READY' : 'WAITING'}</span></div>
+        <div className="preview checker">
+          <canvas ref={canvasRef} aria-label="Video preview with background removal"/>
+          {!file && <div className="empty"><div className="upload-icon"><Upload size={28}/></div><b>Chọn video để bắt đầu</b><span>MP4 (H.264), MOV hoặc WebM · Tối ưu cho Safari</span><label className="primary-btn">CHỌN VIDEO<input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" onChange={e => choose(e.target.files?.[0])}/></label></div>}
+          {file && !videoReady && <div className="loading-preview"><LoaderCircle className="spin" size={25}/><b>Đang tải video…</b><small>Nếu video không tương thích, thông báo sẽ hiện bên dưới.</small></div>}
+          <video key={url} ref={videoRef} src={url || undefined} className="source-video" playsInline muted preload="auto"
+            onLoadedMetadata={e => { const v = e.currentTarget; setDuration(Number.isFinite(v.duration) ? v.duration : 0); }}
+            onLoadedData={() => { setVideoReady(true); setStatus('Video đã sẵn sàng'); setError(''); drawOnce(); }}
+            onCanPlay={() => { setVideoReady(true); setStatus('Video đã sẵn sàng'); drawOnce(); }}
+            onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)}
+            onPlay={() => { setPlaying(true); startLoop(); }}
+            onPause={() => { setPlaying(false); stopLoop(); drawOnce(); }}
+            onSeeked={() => { setCurrentTime(videoRef.current?.currentTime || 0); drawOnce(); }}
+            onEnded={() => { setPlaying(false); stopLoop(); drawOnce(); }}
+            onError={onVideoError}/>
+        </div>
+        <div className="transport">
+          <button className="play" onClick={() => playing ? pauseVideo() : playVideo()} disabled={!videoReady}>{playing ? <Pause size={17}/> : <Play size={17} fill="currentColor"/>}</button>
+          <span className="time">{formatTime(currentTime)} / {formatTime(duration)}</span>
+          <input aria-label="Tua video" type="range" min="0" max={duration || 0} step="0.05" value={Math.min(currentTime, duration || 0)} disabled={!videoReady || !duration} onChange={e => seek(Number(e.target.value))}/>
+          <label className="icon-btn replace-btn" title="Chọn video khác"><RefreshCw size={16}/><input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" onChange={e => choose(e.target.files?.[0])}/></label>
+        </div>
+        <div className="fileline"><span><Film size={15}/>{file ? file.name : 'Chưa có video'}</span><span>{file ? (file.size / 1024 / 1024).toFixed(1) + ' MB' : '—'}</span></div>
+        <div className="mobile-tip"><Smartphone size={14}/> iPhone: nên dùng video MP4 H.264, dung lượng vừa phải để xem trước mượt hơn.</div>
+      </div>
+
+      <aside className="controls">
+        <div className="section-head"><div><span className="num">02</span><b>BACKGROUND ENGINE</b></div><SlidersHorizontal size={16}/></div>
+        <div className="mode-tabs"><button className={mode === 'chroma' ? 'active' : ''} onClick={() => setMode('chroma')}>CHROMA KEY</button><button className={mode === 'ai' ? 'active' : ''} onClick={() => { setMode('ai'); if (!aiReady) loadAI(); }}>AI CUTOUT</button><button className={mode === 'hybrid' ? 'active' : ''} onClick={() => { setMode('hybrid'); if (!aiReady) loadAI(); }}>HYBRID</button></div>
+        <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady ? 'Model ready · CPU/GPU' : 'Tách người khỏi nền · cần Internet'}</small></div><button onClick={loadAI} disabled={busy || aiReady}>{busy ? <LoaderCircle className="spin" size={16}/> : aiReady ? <CheckCircle2 size={17}/> : <Download size={16}/>}</button></div>
+        <div className="control-group"><div className="group-title">KEY COLOR <span>01</span></div><div className="color-row"><input type="color" value={keyColor} onChange={e => setKeyColor(e.target.value)}/><div><b>{keyColor.toUpperCase()}</b><small>Chọn màu phông cần loại bỏ</small></div><button className="preset" onClick={() => setKeyColor('#00ff00')}>GREEN</button><button className="preset" onClick={() => setKeyColor('#0000ff')}>BLUE</button></div></div>
+        <div className="control-group"><div className="group-title">KEY PARAMETERS <span>02</span></div><Slider label="Similarity" value={similarity} set={setSimilarity} hint="Độ nhạy nhận diện màu"/><Slider label="Edge softness" value={softness} set={setSoftness} hint="Làm mềm đường viền"/><Slider label="Spill suppression" value={spill} set={setSpill} hint="Giảm ám màu xanh trên chủ thể"/></div>
+        <div className="control-group"><div className="group-title">OUTPUT BACKGROUND <span>03</span></div><div className="bg-options"><button className={bg === 'transparent' ? 'selected' : ''} onClick={() => setBg('transparent')}><span className="checker-mini"/>Transparent</button><button className={bg === '#111827' ? 'selected' : ''} onClick={() => setBg('#111827')}><span style={{background:'#111827'}}/>Dark</button><button className={bg === '#ffffff' ? 'selected' : ''} onClick={() => setBg('#ffffff')}><span style={{background:'#fff'}}/>White</button></div></div>
+        {error && <div className="error"><AlertCircle size={16}/>{error}<button onClick={() => setError('')} aria-label="Đóng thông báo"><X size={13}/></button></div>}
+        <div className="status">{busy ? <LoaderCircle className="spin" size={15}/> : <CheckCircle2 size={15}/>} {status}</div>
+        <button className="export-btn" disabled={!videoReady || exporting} onClick={exportVideo}>{exporting ? <><LoaderCircle className="spin"/> ĐANG XUẤT {progress}%</> : <><Download size={18}/> EXPORT VIDEO <span>AUTO</span></>}</button>
+        {exporting && <button className="cancel" onClick={cancelExport}>Hủy xuất</button>}
+        <div className="disclaimer">Lưu ý: hỗ trợ xuất phụ thuộc phiên bản Safari. Video xuất từ canvas có thể không giữ âm thanh trên iPhone; hãy kiểm tra tệp trước khi sử dụng.</div>
+      </aside>
+    </section>
+    <footer><span>CHROMA AI STUDIO <b>·</b> BROWSER-BASED VIDEO TOOLKIT</span><span>BUILT FOR CREATORS <b>2026</b></span></footer>
+  </main>;
 }
-function Slider({label,value,set,hint}:{label:string,value:number,set:(v:number)=>void,hint:string}){return <div className="slider"><div><b>{label}</b><strong>{value}%</strong></div><input type="range" min="0" max="100" value={value} onChange={e=>set(Number(e.target.value))}/><small>{hint}</small></div>}
+
+function Slider({ label, value, set, hint }: { label: string; value: number; set: (v: number) => void; hint: string }) {
+  return <div className="slider"><div><b>{label}</b><strong>{value}%</strong></div><input type="range" min="0" max="100" value={value} onChange={e => set(Number(e.target.value))}/><small>{hint}</small></div>;
+}
