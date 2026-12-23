@@ -246,7 +246,8 @@ export default function App() {
       setAiReady(true); setStatus('AI đã sẵn sàng · mặt nạ độ tin cậy');
       drawOnce();
     } catch {
-      setError('Không tải được mô hình AI. Kiểm tra mạng; Chroma Key vẫn dùng bình thường.');
+      setMode('chroma');
+      setError('Không tải được mô hình AI. Đã chuyển về Chroma Key để bạn vẫn tiếp tục chỉnh phông. Kiểm tra kết nối mạng rồi thử lại AI.');
       setStatus('AI chưa khả dụng');
     } finally { setBusy(false); }
   }
@@ -256,8 +257,10 @@ export default function App() {
     if (recorder.current?.state === 'recording' || exporting) cancelExport();
     videoRef.current?.pause();
     stopLoop();
-    if (f.type && !f.type.startsWith('video/')) {
-      setError('Tệp này không được nhận diện là video. Hãy chọn video MP4 hoặc MOV.'); return;
+    const extension = f.name.split('.').pop()?.toLowerCase() || '';
+    const knownVideoExtension = ['mp4', 'mov', 'm4v', 'webm'].includes(extension);
+    if (f.type && !f.type.startsWith('video/') && !knownVideoExtension) {
+      setError('Tệp này không phải định dạng video được hỗ trợ. Hãy chọn MP4, MOV hoặc WebM.'); return;
     }
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     stopLoop();
@@ -544,7 +547,7 @@ export default function App() {
       <aside className="controls">
         <div className="section-head"><div><span className="num">02</span><b>BACKGROUND ENGINE</b></div><SlidersHorizontal size={16}/></div>
         <div className="mode-tabs"><button className={mode === 'chroma' ? 'active' : ''} onClick={() => setMode('chroma')}>CHROMA KEY</button><button className={mode === 'ai' ? 'active' : ''} onClick={() => { setMode('ai'); if (!aiReady) loadAI(); }}>AI CUTOUT</button><button className={mode === 'hybrid' ? 'active' : ''} onClick={() => { setMode('hybrid'); if (!aiReady) loadAI(); }}>HYBRID</button></div>
-        <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady ? 'Model ready · CPU/GPU' : 'Tách người bằng mặt nạ AI mềm · cần Internet'}</small></div><button onClick={loadAI} disabled={busy || aiReady}>{busy ? <LoaderCircle className="spin" size={16}/> : aiReady ? <CheckCircle2 size={17}/> : <Download size={16}/>}</button></div>
+        <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady ? 'Model ready · chỉ nhận diện người' : 'Tách người bằng AI · cần Internet, không phải nhận diện mọi vật thể'}</small></div><button onClick={loadAI} disabled={busy || aiReady}>{busy ? <LoaderCircle className="spin" size={16}/> : aiReady ? <CheckCircle2 size={17}/> : <Download size={16}/>}</button></div>
         <div className="control-group"><div className="group-title">KEY COLOR <span>01</span></div><div className="color-row"><input type="color" value={keyColor} onChange={e => setKeyColor(e.target.value)}/><div><b>{keyColor.toUpperCase()}</b><small>Chọn màu phông cần loại bỏ</small></div><button className="preset" onClick={() => setKeyColor('#00ff00')}>GREEN</button><button className="preset" onClick={() => setKeyColor('#0000ff')}>BLUE</button></div></div>
         <div className="control-group"><div className="group-title">KEY PARAMETERS <span>02</span></div><Slider label="Similarity" value={similarity} set={setSimilarity} hint="Độ nhạy nhận diện màu"/><Slider label="Edge softness" value={softness} set={setSoftness} hint="Làm mềm đường viền"/><Slider label="Spill suppression" value={spill} set={setSpill} hint="Giảm ám màu xanh trên chủ thể"/></div>
         <div className="control-group"><div className="group-title">OUTPUT BACKGROUND <span>03</span></div><div className="bg-options"><button className={bg === 'transparent' ? 'selected' : ''} onClick={() => setBg('transparent')}><span className="checker-mini"/>Transparent</button><button className={bg === '#111827' ? 'selected' : ''} onClick={() => setBg('#111827')}><span style={{background:'#111827'}}/>Dark</button><button className={bg === '#ffffff' ? 'selected' : ''} onClick={() => setBg('#ffffff')}><span style={{background:'#fff'}}/>White</button></div></div>
