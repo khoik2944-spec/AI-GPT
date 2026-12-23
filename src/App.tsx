@@ -67,13 +67,20 @@ export default function App() {
     if (isDirectMedia(trimmed)) {
       setFormats([{ id: 'original', label: 'Chất lượng gốc', url: trimmed }]);
       setSelectedFormat('original');
-      setFileName(decodeURIComponent(parsed.pathname.split('/').pop() || 'video').replace(/\.[^.]+$/, '') || 'video');
+      let safeName = parsed.pathname.split('/').pop() || 'video';
+      try { safeName = decodeURIComponent(safeName); } catch { /* Keep encoded filename if decoding fails. */ }
+      setFileName(safeName.replace(/\.[^.]+$/, '') || 'video');
       setMessage('Đã nhận liên kết tệp video trực tiếp. Chất lượng gốc được giữ nguyên.');
       return;
     }
 
     if (!API_BASE) {
-      setError('Đã nhận link ' + platformName(trimmed) + ', nhưng website hiện chưa có máy chủ xử lý link trang xem. Đây không phải lỗi bạn dán link sai. Hiện chỉ xử lý được link tệp video trực tiếp như .mp4 khi máy chủ nguồn cho phép truy cập.');
+      const detected = platformName(trimmed);
+      if (detected === 'TikTok') {
+        setError('Đã nhận đúng link TikTok. Tuy nhiên website chưa có dịch vụ/API được TikTok cho phép để lấy tệp video từ link trang xem. Nếu chủ video bật tải xuống, hãy dùng Chia sẻ → Lưu video ngay trong TikTok. Website hiện chỉ lưu được URL tệp video trực tiếp khi nguồn cho phép truy cập.');
+      } else {
+        setError('Đã nhận link ' + detected + ', nhưng website hiện chưa có máy chủ xử lý link trang xem. Đây không phải lỗi bạn dán link sai. Hiện chỉ xử lý được link tệp video trực tiếp như .mp4 khi máy chủ nguồn cho phép truy cập.');
+      }
       return;
     }
 
@@ -146,7 +153,7 @@ export default function App() {
 
     <section className="link-panel">
       <label htmlFor="video-link">LIÊN KẾT VIDEO</label>
-      <div className="link-input-wrap"><Link2 size={19}/><input id="video-link" value={link} onChange={e => setLink(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') resolveLink(); }} placeholder="Dán link YouTube, TikTok hoặc link video..." inputMode="url" autoCapitalize="none" autoCorrect="off"/>{link && <button className="clear-link" onClick={() => {setLink('');setError('');}}>×</button>}</div>
+      <div className="link-input-wrap"><Link2 size={19}/><input id="video-link" value={link} onChange={e => { setLink(e.target.value); setFormats([]); setSelectedFormat(''); setPlatform(''); setMessage(''); setError(''); }} onKeyDown={e => { if (e.key === 'Enter') resolveLink(); }} placeholder="Dán link YouTube, TikTok hoặc link video..." inputMode="url" autoCapitalize="none" autoCorrect="off"/>{link && <button className="clear-link" onClick={() => {setLink('');setFormats([]);setSelectedFormat('');setPlatform('');setMessage('');setError('');}}>×</button>}</div>
       <button className="resolve-btn" onClick={() => resolveLink()} disabled={busy || !link.trim()}>{busy ? <><LoaderCircle className="spin"/> ĐANG KIỂM TRA...</> : <><ArrowDownToLine size={18}/> KIỂM TRA VIDEO</>}</button>
       {error && <div className="notice error-notice"><AlertCircle size={17}/><span>{error}</span></div>}
       {message && <div className="notice success-notice"><Check size={17}/><span>{message}</span></div>}
@@ -169,7 +176,7 @@ export default function App() {
     <section className="support-panel">
       <div className="panel-heading"><span>02</span><h3>NHỮNG GÌ CẦN BIẾT</h3></div>
       <div className="support-grid">
-        <div><Youtube size={19}/><b>YouTube / TikTok</b><p>Link trang xem cần máy chủ tương thích và quyền tải hợp lệ; không thể xử lý chỉ bằng GitHub Pages.</p></div>
+        <div><Youtube size={19}/><b>YouTube / TikTok</b><p>Website nhận diện link. Link trang xem không tự biến thành tệp MP4; TikTok chỉ hỗ trợ tải trong ứng dụng khi chủ video cho phép. Link tệp trực tiếp vẫn có thể thử tại đây.</p></div>
         <div><Video size={19}/><b>Link video trực tiếp</b><p>Có thể phát nếu URL truy cập được. Lưu vào Ảnh còn phụ thuộc CORS, codec, dung lượng và Safari.</p></div>
         <div><ShieldCheck size={19}/><b>Chất lượng video</b><p>Chỉ hiện nhiều mức khi backend trả về nhiều định dạng thật; không tự tạo 1080p từ nguồn thấp hơn.</p></div>
         <div><Smartphone size={19}/><b>iPhone Photos</b><p>Website không ghi thẳng vào thư viện Ảnh. iOS yêu cầu người dùng xác nhận qua bảng chia sẻ.</p></div>
