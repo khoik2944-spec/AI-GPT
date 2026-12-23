@@ -35,7 +35,6 @@ export default function App() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [platform, setPlatform] = useState('');
-  const [quality, setQuality] = useState('original');
   const [copied, setCopied] = useState(false);
 
   const direct = useMemo(() => isDirectMedia(link), [link]);
@@ -64,7 +63,6 @@ export default function App() {
       return;
     }
     setPlatform(platformName(trimmed));
-    setQuality('original');
 
     if (isDirectMedia(trimmed)) {
       setFormats([{ id: 'original', label: 'Chất lượng gốc', url: trimmed }]);
@@ -88,7 +86,6 @@ export default function App() {
       });
       if (!response.ok) throw new Error('Không phân tích được liên kết này.');
       const data = await response.json();
-      if (!data.previewUrl) throw new Error(data.message || 'Nguồn này chưa có video xem trước hoặc không được hỗ trợ.');
       const incomingFormats: VideoFormat[] = Array.isArray(data.formats) ? data.formats.filter((f: any) => f && typeof f.id === 'string' && typeof f.label === 'string' && typeof f.url === 'string' && /^https?:\/\//i.test(f.url)) : [];
       const available = incomingFormats.length ? incomingFormats : (data.previewUrl ? [{ id: 'original', label: 'Chất lượng gốc', url: data.previewUrl }] : []);
       if (!available.length) throw new Error(data.message || 'Nguồn này chưa có video xem trước hoặc không được hỗ trợ.');
@@ -111,7 +108,7 @@ export default function App() {
       if (contentLength > MAX_SHARE_BYTES) throw new Error('Video lớn hơn 300 MB; Safari có thể thiếu bộ nhớ để chia sẻ.');
       const blob = await response.blob();
       if (blob.size > MAX_SHARE_BYTES) throw new Error('Video lớn hơn 300 MB; hãy thử tệp nhỏ hơn để tránh Safari thiếu bộ nhớ.');
-      const mime = blob.type || activeFormat?.mimeType || '';
+      const mime = blob.type.startsWith('video/') ? blob.type : (activeFormat?.mimeType || blob.type || '');
       if (!mime.startsWith('video/')) throw new Error('Nguồn trả về không phải tệp video hợp lệ.');
       const ext = mime.includes('quicktime') ? 'mov' : mime.includes('webm') ? 'webm' : 'mp4';
       const file = new File([blob], (fileName || 'video') + '.' + ext, { type: mime });
