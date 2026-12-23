@@ -20,6 +20,7 @@ export default function App() {
   const exportRaf = useRef<number>(0);
   const exportStream = useRef<MediaStream | null>(null);
   const exportCancelled = useRef(false);
+  const exportLock = useRef(false);
   const urlRef = useRef('');
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -52,7 +53,7 @@ export default function App() {
     raf.current = 0;
   }, []);
 
-  const renderFrame = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
+  const renderFrame = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false, maxEdge?: number) => {
     const video = videoRef.current;
     const canvas = targetCanvas || canvasRef.current;
     if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
@@ -65,7 +66,7 @@ export default function App() {
     if (!sourceW || !sourceH) return;
 
     // Keep mobile Safari responsive: process a capped preview resolution, not 4K source frames.
-    const previewLimit = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? MOBILE_PREVIEW_EDGE : MAX_PREVIEW_EDGE;
+    const previewLimit = maxEdge || (typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? MOBILE_PREVIEW_EDGE : MAX_PREVIEW_EDGE);
     const scale = fullResolution ? 1 : Math.min(1, previewLimit / Math.max(sourceW, sourceH));
     const width = Math.max(1, Math.round(sourceW * scale));
     const height = Math.max(1, Math.round(sourceH * scale));
@@ -204,14 +205,15 @@ export default function App() {
     renderFrame(canvasRef.current || undefined, false);
   }, [renderFrame]);
 
-  const startLoop = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
+  const startLoop = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false, maxEdge?: number) => {
     stopLoop();
     const tick = (now: number) => {
       const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches;
-      const targetFps = mobile && !fullResolution ? 20 : 24;
+      const isExportCanvas = targetCanvas === exportCanvasRef.current;
+      const targetFps = isExportCanvas && mobile ? 15 : mobile && !fullResolution ? 20 : 24;
       if (now - lastRenderAt.current >= 1000 / targetFps) {
         lastRenderAt.current = now;
-        renderFrame(targetCanvas || canvasRef.current || undefined, fullResolution);
+        renderFrame(targetCanvas || canvasRef.current || undefined, fullResolution, maxEdge);
       }
       const video = videoRef.current;
       if (video && !video.paused && !video.ended) raf.current = requestAnimationFrame(tick);
@@ -375,14 +377,17 @@ export default function App() {
   async function exportVideo() {
     const video = videoRef.current;
     const canvas = exportCanvasRef.current;
-    if (!video || !canvas || !file || !videoReady || exporting) return;
+    if (!video || !canvas || !file || !videoReady || exporting || exportLock.current) return;
+    exportLock.current = true;
     if (video.videoWidth * video.videoHeight > 16000000) {
-      setError('Video có độ phân giải quá lớn để xử lý ổn định trên trình duyệt. Hãy giảm xuống tối đa khoảng 4K rồi thử lại.');
+      setError('Video có độ phân giải quá lớn để xử lý trên trình duyệt. Hãy giảm độ phân giải nguồn rồi thử lại.');
+      exportLock.current = false;
       return;
     }
 
     if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
       setError('Safari trên thiết bị này chưa hỗ trợ xuất video bằng trình duyệt. Bạn vẫn có thể xem trước và chỉnh phông.');
+      exportLock.current = false;
       return;
     }
 
@@ -401,6 +406,7 @@ export default function App() {
     }
     if (!mimeType) {
       setError('Trình duyệt không có định dạng ghi video được hỗ trợ. Hãy thử Safari mới hơn hoặc dùng máy tính.');
+      exportLock.current = false;
       return;
     }
 
@@ -463,7 +469,9 @@ export default function App() {
 
       if (exportCancelled.current) throw new Error('Export cancelled');
       lastFrame.current = -1;
-      renderFrame(canvas, true);
+      const isMobileExport = window.matchMedia('(max-width: 700px)').matches;
+      const exportMaxEdge = isMobileExport ? 1440 : 1920;
+      renderFrame(canvas, false, exportMaxEdge);
       stream = canvas.captureStream(24);
       exportStream.current = stream;
 
@@ -523,10 +531,11 @@ export default function App() {
           setStatus('Đã hủy xuất video');
         }
         setExporting(false);
+        exportLock.current = false;
         recorder.current = null;
       };
 
-      mediaRecorder.start(1000);
+      mediaRecorder.start(500);
       await video.play();
       if (exportCancelled.current) {
         try { if (mediaRecorder.state === 'recording') mediaRecorder.stop(); } catch {}
@@ -544,7 +553,7 @@ export default function App() {
         }
         exportRaf.current = requestAnimationFrame(updateProgress);
       };
-      startLoop(canvas, true);
+      startLoop(canvas, false, exportMaxEdge);
       exportRaf.current = requestAnimationFrame(updateProgress);
     } catch {
       const wasCancelled = exportCancelled.current;
@@ -554,6 +563,7 @@ export default function App() {
       } else {
         stopTracks();
         setExporting(false);
+        exportLock.current = false;
       }
       stopLoop();
       if (wasCancelled) {
@@ -575,6 +585,7 @@ export default function App() {
       exportStream.current?.getTracks().forEach(track => track.stop());
       exportStream.current = null;
       setExporting(false);
+      exportLock.current = false;
       setStatus('Đã hủy xuất video');
     }
   }
@@ -616,7 +627,7 @@ export default function App() {
         <div className="transport">
           <button className="play" onClick={() => playing ? pauseVideo() : playVideo()} disabled={!videoReady}>{playing ? <Pause size={17}/> : <Play size={17} fill="currentColor"/>}</button>
           <span className="time">{formatTime(currentTime)} / {formatTime(duration)}</span>
-          <input aria-label="Tua video" type="range" min="0" max={duration || 0} step="0.1" value={Math.min(currentTime, duration || 0)} disabled={!videoReady || !duration} onPointerDown={() => { if (playing) pauseVideo(); }} onTouchStart={() => { if (playing) pauseVideo(); }} onChange={e => seek(Number(e.target.value))}/>
+          <input aria-label="Tua video" type="range" min="0" max={duration || 0} step="0.1" value={Math.min(currentTime, duration || 0)} disabled={!videoReady || !duration} onPointerDown={() => { if (playing) pauseVideo(); }} onChange={e => seek(Number(e.target.value))}/>
           <label className="icon-btn replace-btn" title="Chọn video khác"><RefreshCw size={16}/><input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" onChange={e => choose(e.target.files?.[0])}/></label>
         </div>
         <div className="fileline"><span><Film size={15}/>{file ? file.name : 'Chưa có video'}</span><span>{file ? (file.size / 1024 / 1024).toFixed(1) + ' MB' : '—'}</span></div>
