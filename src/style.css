@@ -69,3 +69,34 @@ html{overscroll-behavior-y:contain} button:focus{outline-offset:3px}
 .support-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.support-grid>div{background:#0c1420;border:1px solid #253246;border-radius:9px;padding:12px}.support-grid svg{color:#8debd2}.support-grid b{display:block;font-size:10px;margin:8px 0 5px}.support-grid p{color:#8392a7;font-size:9px;line-height:1.65;margin:0}
 .save-footer{display:flex;justify-content:space-between;align-items:center;color:#75849a;font:9px 'DM Mono',monospace;letter-spacing:1px;padding:14px 0}.save-footer a{display:flex;align-items:center;gap:5px;color:#8debd2;text-decoration:none}
 @media(max-width:560px){.save-app{padding:0 15px 28px}.save-header{height:66px}.save-hero{padding:37px 0 25px}.save-hero h1{letter-spacing:-2px}.save-hero p{font-size:12px}.link-panel,.result-panel,.how-panel,.support-panel{padding:15px;border-radius:12px}.support-grid{grid-template-columns:1fr}.support-grid>div{display:grid;grid-template-columns:24px 1fr;column-gap:8px}.support-grid b{margin:1px 0 4px}.support-grid p{grid-column:2}.safe-pill{font-size:8px}}
+
+
+/* Mobile stability patch: stop accidental double-tap zoom without disabling pinch zoom. */
+html, body, #root {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  touch-action: manipulation;
+}
+body { position: relative; -webkit-text-size-adjust: 100%; }
+.save-app {
+  width: 100%;
+  max-width: 780px;
+  min-width: 0;
+  overflow-x: clip;
+  margin-left: auto;
+  margin-right: auto;
+}
+.save-app *, .save-app *::before, .save-app *::after { box-sizing: border-box; }
+.save-app img, .save-app video, .save-app canvas, .save-app svg { max-width: 100%; }
+.link-input-wrap, .result-top, .quality-row, .support-grid, .save-header { min-width: 0; }
+.link-input-wrap input { min-width: 0; width: 100%; font-size: 16px; }
+.quality-row select { max-width: 58%; min-width: 0; font-size: 16px; }
+button, a, input, select, video, .save-app { -webkit-tap-highlight-color: transparent; }
+@media (max-width: 560px) {
+  .save-app { padding-left: max(15px, env(safe-area-inset-left)); padding-right: max(15px, env(safe-area-inset-right)); }
+  .save-hero h1 { overflow-wrap: anywhere; }
+  .notice, .ios-hint, .support-grid p { overflow-wrap: anywhere; }
+}
