@@ -29,3 +29,8 @@ button,input,label{-webkit-tap-highlight-color:transparent}button{touch-action:m
 .auto-engine strong{font:9px 'DM Mono',monospace;color:#9af1dc;background:#1c3a35;border:1px solid #37685c;border-radius:5px;padding:6px 7px}
 .auto-pulse{width:9px;height:9px;flex:none;border-radius:50%;background:#72e7c1;box-shadow:0 0 0 4px #72e7c122,0 0 14px #72e7c188}
 .transport input[type=range]{touch-action:pan-y;min-height:32px}
+
+/* iOS Safari: prevent accidental double-tap page zoom while keeping normal scrolling and pinch zoom. */
+html,body{touch-action:manipulation}
+button,input,label,a,.primary-btn{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.transport input[type=range]{touch-action:pan-y}
