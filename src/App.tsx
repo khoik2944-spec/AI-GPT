@@ -48,7 +48,7 @@ export default function App() {
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
-    const sourceW = video.videoWidth;
+    const frameTime = Math.round(video.currentTime * 1000);\n    if (!video.paused && frameTime === lastFrame.current) return;\n    lastFrame.current = frameTime;\n    const sourceW = video.videoWidth;
     const sourceH = video.videoHeight;
     if (!sourceW || !sourceH) return;
 
@@ -102,7 +102,7 @@ export default function App() {
         if (mask && (mode === 'ai' || mode === 'hybrid')) {
           const mx = Math.min(maskW - 1, Math.floor(x * maskW / width));
           const person = mask[my * maskW + mx] > 0 ? 1 : 0;
-          alpha = mode === 'ai' ? person : Math.max(alpha, person);
+          alpha = mode === 'ai' ? person : alpha * person;
         }
         if (mode === 'ai' && !mask) alpha = 1;
 
