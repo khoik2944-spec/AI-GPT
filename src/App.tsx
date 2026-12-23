@@ -48,7 +48,10 @@ export default function App() {
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
-    const frameTime = Math.round(video.currentTime * 1000);\n    if (!video.paused && frameTime === lastFrame.current) return;\n    lastFrame.current = frameTime;\n    const sourceW = video.videoWidth;
+    const frameTime = Math.round(video.currentTime * 1000);
+    if (!video.paused && frameTime === lastFrame.current) return;
+    lastFrame.current = frameTime;
+    const sourceW = video.videoWidth;
     const sourceH = video.videoHeight;
     if (!sourceW || !sourceH) return;
 
