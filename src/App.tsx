@@ -253,6 +253,9 @@ export default function App() {
 
   function choose(f?: File) {
     if (!f) return;
+    if (recorder.current?.state === 'recording' || exporting) cancelExport();
+    videoRef.current?.pause();
+    stopLoop();
     if (f.type && !f.type.startsWith('video/')) {
       setError('Tệp này không được nhận diện là video. Hãy chọn video MP4 hoặc MOV.'); return;
     }
@@ -291,6 +294,10 @@ export default function App() {
     const video = videoRef.current;
     const canvas = exportCanvasRef.current;
     if (!video || !canvas || !file || !videoReady || exporting) return;
+    if (video.videoWidth * video.videoHeight > 16000000) {
+      setError('Video có độ phân giải quá lớn để xử lý ổn định trên trình duyệt. Hãy giảm xuống tối đa khoảng 4K rồi thử lại.');
+      return;
+    }
 
     if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
       setError('Safari trên thiết bị này chưa hỗ trợ xuất video bằng trình duyệt. Bạn vẫn có thể xem trước và chỉnh phông.');
@@ -321,6 +328,7 @@ export default function App() {
     setError('');
     setStatus('Đang chuẩn bị xuất video…');
     chunks.current = [];
+    video.pause();
     stopLoop();
     if (exportRaf.current) cancelAnimationFrame(exportRaf.current);
     lastFrame.current = -1;
@@ -371,6 +379,7 @@ export default function App() {
         video.addEventListener('error', onError, { once: true });
       });
 
+      if (exportCancelled.current) throw new Error('Export cancelled');
       lastFrame.current = -1;
       renderFrame(canvas, true);
       stream = canvas.captureStream(24);
@@ -392,6 +401,7 @@ export default function App() {
         audioIncluded = false;
       }
 
+      if (exportCancelled.current) throw new Error('Export cancelled');
       mediaRecorder = new MediaRecorder(stream, { mimeType });
       recorder.current = mediaRecorder;
       mediaRecorder.ondataavailable = event => {
@@ -436,6 +446,10 @@ export default function App() {
 
       mediaRecorder.start(1000);
       await video.play();
+      if (exportCancelled.current) {
+        try { if (mediaRecorder.state === 'recording') mediaRecorder.stop(); } catch {}
+        return;
+      }
       setStatus('Đang xử lý và ghi video…');
 
       const updateProgress = () => {
@@ -451,6 +465,7 @@ export default function App() {
       startLoop(canvas, true);
       exportRaf.current = requestAnimationFrame(updateProgress);
     } catch {
+      const wasCancelled = exportCancelled.current;
       exportCancelled.current = true;
       if (mediaRecorder?.state === 'recording') {
         try { mediaRecorder.stop(); } catch { stopTracks(); setExporting(false); }
@@ -459,8 +474,12 @@ export default function App() {
         setExporting(false);
       }
       stopLoop();
-      setStatus('Không thể bắt đầu xuất video');
-      setError('Không thể giải mã hoặc tua video để xuất. Hãy thử chọn lại tệp MP4 H.264 và đợi video tải xong.');
+      if (wasCancelled) {
+        setStatus('Đã hủy xuất video');
+      } else {
+        setStatus('Không thể bắt đầu xuất video');
+        setError('Không thể giải mã hoặc tua video để xuất. Hãy thử chọn lại tệp MP4 H.264 và đợi video tải xong.');
+      }
     }
   }
 
@@ -499,7 +518,7 @@ export default function App() {
         <div className="section-head"><div><span className="num">01</span><b>CANVAS PREVIEW</b></div><span className="live"><i/> {videoReady ? 'READY' : 'WAITING'}</span></div>
         <div className="preview checker">
           <canvas ref={canvasRef} aria-label="Video preview with background removal"/><canvas ref={exportCanvasRef} className="export-canvas" aria-hidden="true"/>
-          {!file && <div className="empty"><div className="upload-icon"><Upload size={28}/></div><b>Chọn video để bắt đầu</b><span>MP4 (H.264), MOV hoặc WebM · Tối ưu cho Safari</span><label className="primary-btn">CHỌN VIDEO<input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" onChange={e => choose(e.target.files?.[0])}/></label></div>}
+          {!file && <div className="empty"><div className="upload-icon"><Upload size={28}/></div><b>Chọn video để bắt đầu</b><span>MP4 (H.264), MOV hoặc WebM · Tối ưu cho Safari</span><label className="primary-btn">CHỌN VIDEO<input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" onChange={e => { choose(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }}/></label></div>}
           {file && !videoReady && <div className="loading-preview"><LoaderCircle className="spin" size={25}/><b>Đang tải video…</b><small>Nếu video không tương thích, thông báo sẽ hiện bên dưới.</small></div>}
           <video key={url} ref={videoRef} src={url || undefined} className="source-video" playsInline muted preload="auto"
             onLoadedMetadata={e => { const v = e.currentTarget; setDuration(Number.isFinite(v.duration) ? v.duration : 0); }}
