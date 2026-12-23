@@ -267,7 +267,7 @@ export default function App() {
       });
       lastFrame.current = -1;
       lastRenderAt.current = 0;
-      renderFrame(canvas, true);
+      renderFrame(canvas!, true);
       mediaRecorder.start(1000);
       await video.play();
       const update = () => {
@@ -276,7 +276,7 @@ export default function App() {
         if (video.ended) { mediaRecorder.stop(); stopLoop(); }
         else requestAnimationFrame(update);
       };
-      startLoop(canvas, true); requestAnimationFrame(update);
+      startLoop(canvas!, true); requestAnimationFrame(update);
     } catch {
       if (mediaRecorder.state === 'recording') mediaRecorder.stop();
       else { stream.getTracks().forEach(track => track.stop()); setExporting(false); }
