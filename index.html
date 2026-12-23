@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#08090d">
+  <meta name="description" content="Interactive 2D iPhone 18 Pro Max concept simulator running in your browser.">
+  <title>iPhone 18 Pro Max — iOS 27 Simulator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='15' y='3' width='70' height='94' rx='19' fill='%239da8b8'/%3E%3Crect x='19' y='7' width='62' height='86' rx='16' fill='%230b0d13'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="stage">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">◉</span><span>iPhone 18 Pro Max <small>iOS 27 CONCEPT</small></span></div>
+      <div class="top-actions"><span class="live-dot"></span><span>INTERACTIVE SIMULATOR</span><button id="soundToggle" class="tiny-button" aria-label="Bật tắt âm thanh">♫</button></div>
+    </header>
+    <section class="workspace">
+      <aside class="side-info">
+        <p class="eyebrow">NEXT-GEN EXPERIENCE</p>
+        <h1>Một chiếc iPhone.<br><span>Trong trình duyệt.</span></h1>
+        <p class="intro">Khám phá giao diện iOS concept với các thao tác chạm, vuốt và nút bấm có thể tương tác.</p>
+        <div class="quick-specs">
+          <div><span>THIẾT KẾ</span><b>2D · Titanium</b></div>
+          <div><span>HIỂN THỊ</span><b>Dynamic Island</b></div>
+          <div><span>ĐIỀU KHIỂN</span><b>Touch + Mouse</b></div>
+        </div>
+        <div class="tip"><span class="tip-icon">⌁</span><span>Thử giữ nút nguồn ở cạnh phải để mở menu tắt máy. Chạm Action để đổi chế độ.</span></div>
+      </aside>
+      <div class="phone-wrap">
+        <div class="device-shadow"></div>
+        <div class="phone" id="phone">
+          <div class="side-button action-physical" id="physicalAction" title="Nút Action"></div>
+          <div class="side-button volume-up-physical" id="physicalVolUp" title="Tăng âm lượng"></div>
+          <div class="side-button volume-down-physical" id="physicalVolDown" title="Giảm âm lượng"></div>
+          <div class="side-button power-physical" id="physicalPower" title="Giữ để bật/tắt"></div>
+          <div class="bezel">
+            <div class="screen" id="screen">
+              <div class="wallpaper"></div>
+              <div class="screen-content" id="screenContent">
+                <div class="statusbar"><span id="statusTime">9:41</span><div class="status-right"><span class="cell-bars">▂▄▆</span><span>⌁</span><span class="battery"><i></i></span></div></div>
+                <button class="island" id="island" aria-label="Dynamic Island"><span class="island-camera"></span><span class="island-dot"></span></button>
+                <section class="lockscreen" id="lockscreen">
+                  <div class="lock-date" id="lockDate">Thứ Ba, 23 tháng 12</div>
+                  <div class="lock-clock" id="lockClock">9:41</div>
+                  <div class="lock-widgets"><div class="weather-widget"><span>☀</span><b>24°</b><small>Trời quang</small></div><div class="battery-widget"><span>◉</span><b>100%</b><small>Pin</small></div></div>
+                  <div class="lock-notification" id="lockNotification"><b>Thông báo</b><span>Chào mừng đến với iOS 27 Simulator.</span></div>
+                  <div class="lock-bottom"><button class="round-control" id="flashlight" aria-label="Đèn pin">ϟ</button><button class="round-control" id="lockCamera" aria-label="Camera">◎</button></div>
+                  <div class="home-indicator" id="unlockHandle"><span></span></div>
+                  <div class="unlock-hint">Vuốt lên để mở khóa</div>
+                </section>
+                <section class="homescreen hidden" id="homescreen">
+                  <div class="home-date"><span id="homeDay">TUESDAY, DECEMBER 23</span><b id="homeClock">9:41</b></div>
+                  <div class="widget-grid">
+                    <button class="widget weather-large" data-app="weather"><span>☀️</span><b>24°</b><small>Trời quang</small><em>Đông Anh</em></button>
+                    <button class="widget calendar-large" data-app="calendar"><span>THỨ BA</span><b>23</b><small>Không có sự kiện</small></button>
+                  </div>
+                  <div class="app-grid" id="appGrid">
+                    <button class="app-icon" data-app="messages"><span class="app-art green">●</span><small>Tin nhắn</small></button>
+                    <button class="app-icon" data-app="photos"><span class="app-art photos-art"><i></i></span><small>Ảnh</small></button>
+                    <button class="app-icon" data-app="camera"><span class="app-art camera-art">◉</span><small>Camera</small></button>
+                    <button class="app-icon" data-app="settings"><span class="app-art gray">⚙</span><small>Cài đặt</small></button>
+                    <button class="app-icon" data-app="phone"><span class="app-art green">⌕</span><small>Điện thoại</small></button>
+                    <button class="app-icon" data-app="safari"><span class="app-art safari-art">◉</span><small>Safari</small></button>
+                    <button class="app-icon" data-app="music"><span class="app-art pink">♫</span><small>Nhạc</small></button>
+                    <button class="app-icon" data-app="notes"><span class="app-art notes-art">▤</span><small>Ghi chú</small></button>
+                    <button class="app-icon" data-app="clock"><span class="app-art white">◷</span><small>Đồng hồ</small></button>
+                    <button class="app-icon" data-app="calculator"><span class="app-art dark">＋</span><small>Máy tính</small></button>
+                    <button class="app-icon" data-app="weather"><span class="app-art weather-art">☀</span><small>Thời tiết</small></button>
+                    <button class="app-icon" data-app="appstore"><span class="app-art blue">A</span><small>App Store</small></button>
+                  </div>
+                  <div class="dock">
+                    <button class="app-icon" data-app="phone"><span class="app-art green">⌕</span></button>
+                    <button class="app-icon" data-app="safari"><span class="app-art safari-art">◉</span></button>
+                    <button class="app-icon" data-app="messages"><span class="app-art green">●</span></button>
+                    <button class="app-icon" data-app="music"><span class="app-art pink">♫</span></button>
+                  </div>
+                  <div class="home-indicator"><span></span></div>
+                </section>
+                <section class="app-view hidden" id="appView">
+                  <div class="app-top"><button id="appBack">‹</button><b id="appTitle">Cài đặt</b><button id="appMore">•••</button></div>
+                  <div class="app-body" id="appBody"></div>
+                  <div class="home-indicator"><span></span></div>
+                </section>
+                <section class="control-center hidden" id="controlCenter">
+                  <div class="cc-grabber"></div><div class="cc-date" id="ccDate">Thứ Ba, 23 tháng 12</div>
+                  <div class="cc-grid">
+                    <button class="cc-tile wide" data-toggle="airplane"><span>✈</span><b>Chế độ máy bay</b><i></i></button>
+                    <button class="cc-tile wide" data-toggle="wifi"><span>⌁</span><b>Wi-Fi</b><i></i></button>
+                    <button class="cc-tile" data-toggle="bluetooth"><span>ᛒ</span><b>Bluetooth</b><i></i></button>
+                    <button class="cc-tile" data-toggle="focus"><span>☾</span><b>Tập trung</b><i></i></button>
+                  </div>
+                  <div class="cc-slider"><span>☼</span><input id="brightness" type="range" min="25" max="100" value="100" aria-label="Độ sáng"></div>
+                  <div class="cc-slider"><span>♫</span><input id="volume" type="range" min="0" max="100" value="55" aria-label="Âm lượng"></div>
+                  <div class="cc-bottom"><button data-cc="flashlight">ϟ<small>Đèn pin</small></button><button data-cc="camera">◎<small>Camera</small></button><button data-cc="screenrecord">◉<small>Ghi màn hình</small></button></div>
+                  <div class="home-indicator"><span></span></div>
+                </section>
+                <section class="shutdown hidden" id="shutdown">
+                  <div class="shutdown-top"><span>◉</span><b>iPhone</b></div>
+                  <p>trượt để tắt nguồn</p><input type="range" min="0" max="100" value="0" id="powerSlider" aria-label="Trượt để tắt nguồn">
+                  <div class="shutdown-cancel"><button id="cancelShutdown">Hủy</button><button id="emergency">SOS</button></div>
+                </section>
+                <section class="poweroff hidden" id="poweroff">
+                  <div class="poweroff-logo">◉</div><div class="poweroff-label">Đã tắt nguồn</div><button id="powerOn">Giữ để bật nguồn</button>
+                </section>
+                <div class="toast hidden" id="toast"></div>
+              </div>
+            </div>
+            <div class="bezel-bottom"></div>
+          </div>
+        </div>
+      </div>
+      <aside class="controls-info">
+        <p class="eyebrow">PHYSICAL CONTROLS</p>
+        <h2>Chạm vào<br>từng nút.</h2>
+        <div class="control-row"><span class="control-key">ACTION</span><span>Đổi chế độ nhanh</span></div>
+        <div class="control-row"><span class="control-key">VOL + / −</span><span>Điều chỉnh âm lượng</span></div>
+        <div class="control-row"><span class="control-key">POWER</span><span>Giữ để tắt / bật máy</span></div>
+        <div class="control-row"><span class="control-key">SWIPE</span><span>Vuốt lên / xuống màn hình</span></div>
+        <button class="reset-button" id="resetPhone">↻ Khởi động lại mô phỏng</button>
+      </aside>
+    </section>
+    <footer><span>iOS 27 · INTERACTIVE CONCEPT</span><span>Not affiliated with Apple Inc.</span></footer>
+  </main>
+  <script src="./app.js" defer></script>
+</body>
+</html>
