@@ -19,3 +19,13 @@ button,input,label{-webkit-tap-highlight-color:transparent}button{touch-action:m
 @supports(padding:max(0px)){.app{padding-bottom:max(0px,env(safe-area-inset-bottom))}}
 
 .export-canvas{display:none!important}
+
+/* Automatic keying controls: clear status, no manual tuning sliders. */
+.auto-label{font:9px 'DM Mono',monospace;letter-spacing:1px;color:#8debd2;border:1px solid #315d55;background:#142b2b;border-radius:5px;padding:5px 8px}
+.auto-engine{display:flex;align-items:center;gap:11px;padding:13px;margin:14px 0 2px;border:1px solid #2a514a;border-radius:9px;background:linear-gradient(120deg,#102522,#101b27)}
+.auto-engine>div{flex:1;min-width:0}
+.auto-engine b{display:block;color:#a3f0dc;font:10px 'DM Mono',monospace;letter-spacing:.7px}
+.auto-engine small{display:block;color:#879aab;font-size:9px;line-height:1.55;margin-top:5px}
+.auto-engine strong{font:9px 'DM Mono',monospace;color:#9af1dc;background:#1c3a35;border:1px solid #37685c;border-radius:5px;padding:6px 7px}
+.auto-pulse{width:9px;height:9px;flex:none;border-radius:50%;background:#72e7c1;box-shadow:0 0 0 4px #72e7c122,0 0 14px #72e7c188}
+.transport input[type=range]{touch-action:pan-y;min-height:32px}
