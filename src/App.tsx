@@ -3,8 +3,8 @@ import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { Upload, Play, Pause, Download, Scissors, UserRound, RefreshCw, AlertCircle, CheckCircle2, LoaderCircle, Film, X, Smartphone } from 'lucide-react';
 
 type Mode = 'chroma' | 'ai' | 'hybrid';
-const MAX_PREVIEW_EDGE = 960;
-const MOBILE_PREVIEW_EDGE = 720;
+const MAX_PREVIEW_EDGE = 840;
+const MOBILE_PREVIEW_EDGE = 600;
 const formatTime = (seconds: number) => {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
   const s = Math.floor(seconds);
@@ -111,32 +111,37 @@ export default function App() {
       }
     }
 
-    // Detect green/blue screen automatically from small corner samples once per clip.
-    if (!autoKeyColor.current) {
-      let gr = 0, gg = 0, gb = 0, gn = 0;
-      let br = 0, bgc = 0, bb = 0, bn = 0;
-      const patch = Math.max(4, Math.min(18, Math.floor(Math.min(width, height) * 0.035)));
-      const corners = [[0, 0], [width - patch, 0], [0, height - patch], [width - patch, height - patch]];
-      for (const [ox, oy] of corners) {
-        for (let sy = 0; sy < patch; sy += 2) for (let sx = 0; sx < patch; sx += 2) {
-          const p = ((oy + sy) * width + ox + sx) * 4;
-          const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2];
-          if (g > 65 && g > r * 1.16 && g > b * 1.12) { gr += r; gg += g; gb += b; gn++; }
-          if (b > 65 && b > r * 1.12 && b > g * 1.12) { br += r; bgc += g; bb += b; bn++; }
-        }
+    // Re-sample the four corners on every processed frame so lighting changes
+    // and slight screen gradients are followed instead of locking to frame one.
+    let gr = 0, gg = 0, gb = 0, gn = 0;
+    let br = 0, bgc = 0, bb = 0, bn = 0;
+    const patch = Math.max(4, Math.min(18, Math.floor(Math.min(width, height) * 0.035)));
+    const corners = [[0, 0], [width - patch, 0], [0, height - patch], [width - patch, height - patch]];
+    for (const [ox, oy] of corners) {
+      for (let sy = 0; sy < patch; sy += 2) for (let sx = 0; sx < patch; sx += 2) {
+        const p = ((oy + sy) * width + ox + sx) * 4;
+        const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2];
+        if (g > 65 && g > r * 1.16 && g > b * 1.12) { gr += r; gg += g; gb += b; gn++; }
+        if (b > 65 && b > r * 1.12 && b > g * 1.12) { br += r; bgc += g; bb += b; bn++; }
       }
-      if (gn >= 8 || bn >= 8) {
-        autoKeyColor.current = gn >= bn
-          ? { r: gr / gn, g: gg / gn, b: gb / gn, kind: 'green' }
-          : { r: br / bn, g: bgc / bn, b: bb / bn, kind: 'blue' };
-      } else {
-        autoKeyColor.current = { r: 0, g: 255, b: 0, kind: 'green' };
-      }
+    }
+    const detected = gn >= 8 || bn >= 8
+      ? (gn >= bn
+        ? { r: gr / gn, g: gg / gn, b: gb / gn, kind: 'green' as const }
+        : { r: br / bn, g: bgc / bn, b: bb / bn, kind: 'blue' as const })
+      : null;
+    if (detected) {
+      const previous = autoKeyColor.current;
+      autoKeyColor.current = previous?.kind === detected.kind
+        ? { r: previous.r * 0.78 + detected.r * 0.22, g: previous.g * 0.78 + detected.g * 0.22, b: previous.b * 0.78 + detected.b * 0.22, kind: detected.kind }
+        : detected;
+    } else if (!autoKeyColor.current) {
+      autoKeyColor.current = { r: 0, g: 255, b: 0, kind: 'green' };
     }
     const key = autoKeyColor.current;
     const kr = key.r, kg = key.g, kb = key.b;
-    const threshold = 78;
-    const feather = 54;
+    const threshold = 84;
+    const feather = 36;
     const aiLow = 0.34;
     const aiHigh = 0.72;
     const thresholdSq = threshold * threshold;
@@ -192,7 +197,9 @@ export default function App() {
   const startLoop = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
     stopLoop();
     const tick = (now: number) => {
-      if (now - lastRenderAt.current >= 1000 / 24) {
+      const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches;
+      const targetFps = mobile && !fullResolution ? 20 : 24;
+      if (now - lastRenderAt.current >= 1000 / targetFps) {
         lastRenderAt.current = now;
         renderFrame(targetCanvas || canvasRef.current || undefined, fullResolution);
       }
