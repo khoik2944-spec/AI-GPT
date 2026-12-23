@@ -31,6 +31,8 @@ button,input,label{-webkit-tap-highlight-color:transparent}button{touch-action:m
 .transport input[type=range]{touch-action:pan-y;min-height:32px}
 
 /* iOS Safari: prevent accidental double-tap page zoom while keeping normal scrolling and pinch zoom. */
-html,body{touch-action:manipulation}
-button,input,label,a,.primary-btn{touch-action:manipulation;-webkit-user-select:none;user-select:none}
-.transport input[type=range]{touch-action:pan-y}
+button,.primary-btn,.icon-btn,.play,.mode-tabs button,.bg-options button,.export-btn,.cancel{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.transport input[type=range]{touch-action:pan-y; -webkit-appearance:none;}
+
+/* Keep the document viewport stable on iOS; only controls suppress double-tap zoom. */
+html{overscroll-behavior-y:contain} button:focus{outline-offset:3px}
