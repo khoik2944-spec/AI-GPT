@@ -124,6 +124,7 @@ export default function App() {
 
   const drawOnce = useCallback(() => {
     stopLoop();
+    lastFrame.current = -1;
     renderFrame();
   }, [renderFrame, stopLoop]);
 
