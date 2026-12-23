@@ -106,12 +106,7 @@ export default function App() {
           }
           result.close();
         } catch {
-          // Reuse the last valid mask rather than flashing back to the unprocessed frame.
-          if (cachedMask.current) {
-            mask = cachedMask.current.data;
-            maskW = cachedMask.current.width;
-            maskH = cachedMask.current.height;
-          }
+          // Keep chroma key as a safe fallback for this frame.
         }
       }
     }
@@ -142,7 +137,6 @@ export default function App() {
           const person = normalized * normalized * (3 - 2 * normalized);
           alpha = mode === 'ai' ? person : alpha * person;
         }
-        if (mode === 'ai' && !mask) alpha = 1;
 
         if (spill > 0 && alpha > 0 && g > r && g > b) {
           const amount = Math.min(1, (spill / 100) * (1 - alpha) * 1.5);
