@@ -3,7 +3,8 @@ import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { Upload, Play, Pause, Download, Scissors, SlidersHorizontal, UserRound, RefreshCw, AlertCircle, CheckCircle2, LoaderCircle, Film, X, Smartphone } from 'lucide-react';
 
 type Mode = 'chroma' | 'ai' | 'hybrid';
-const MAX_PREVIEW_EDGE = 1280;
+const MAX_PREVIEW_EDGE = 960;
+const MOBILE_PREVIEW_EDGE = 720;
 const formatTime = (seconds: number) => {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
   const s = Math.floor(seconds);
@@ -13,6 +14,7 @@ const formatTime = (seconds: number) => {
 export default function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const exportCanvasRef = useRef<HTMLCanvasElement>(null);
   const segmenter = useRef<ImageSegmenter | null>(null);
   const raf = useRef<number>(0);
   const urlRef = useRef('');
@@ -44,9 +46,9 @@ export default function App() {
     raf.current = 0;
   }, []);
 
-  const renderFrame = useCallback(() => {
+  const renderFrame = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
     const video = videoRef.current;
-    const canvas = canvasRef.current;
+    const canvas = targetCanvas || canvasRef.current;
     if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
     const frameTime = Math.round(video.currentTime * 1000);
     if (!video.paused && frameTime === lastFrame.current) return;
@@ -56,7 +58,8 @@ export default function App() {
     if (!sourceW || !sourceH) return;
 
     // Keep mobile Safari responsive: process a capped preview resolution, not 4K source frames.
-    const scale = Math.min(1, MAX_PREVIEW_EDGE / Math.max(sourceW, sourceH));
+    const previewLimit = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches ? MOBILE_PREVIEW_EDGE : MAX_PREVIEW_EDGE;
+    const scale = fullResolution ? 1 : Math.min(1, previewLimit / Math.max(sourceW, sourceH));
     const width = Math.max(1, Math.round(sourceW * scale));
     const height = Math.max(1, Math.round(sourceH * scale));
     if (canvas.width !== width || canvas.height !== height) {
@@ -71,18 +74,18 @@ export default function App() {
     try { frame = ctx.getImageData(0, 0, width, height); }
     catch { setError('Safari không thể xử lý khung hình này. Hãy thử video MP4 (H.264).'); return; }
     const pixels = frame.data;
-    let mask: Uint8Array | undefined;
+    let mask: Float32Array | undefined;
     let maskW = 0;
     let maskH = 0;
 
     if ((mode === 'ai' || mode === 'hybrid') && segmenter.current) {
       try {
         const result = segmenter.current.segmentForVideo(video, Math.round(video.currentTime * 1000));
-        const categoryMask = result.categoryMask;
-        if (categoryMask) {
-          mask = categoryMask.getAsUint8Array();
-          maskW = categoryMask.width;
-          maskH = categoryMask.height;
+        const confidenceMask = result.confidenceMasks?.[1] || result.confidenceMasks?.[0];
+        if (confidenceMask) {
+          mask = confidenceMask.getAsFloat32Array().slice();
+          maskW = confidenceMask.width;
+          maskH = confidenceMask.height;
         }
         result.close();
       } catch { /* Keep chroma processing available if AI inference skips a frame. */ }
@@ -93,18 +96,25 @@ export default function App() {
     const kb = parseInt(keyColor.slice(5, 7), 16);
     const threshold = 35 + similarity * 1.7;
     const feather = Math.max(4, softness * 1.25);
+    const aiLow = 0.28 + (100 - softness) * 0.0015;
+    const aiHigh = Math.min(0.98, aiLow + 0.28 + softness * 0.002);
     for (let y = 0, i = 0; y < height; y++) {
       const my = mask && maskH ? Math.min(maskH - 1, Math.floor(y * maskH / height)) : 0;
       for (let x = 0; x < width; x++, i++) {
         const p = i * 4;
         const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2];
-        const distance = Math.sqrt((r - kr) ** 2 + (g - kg) ** 2 + (b - kb) ** 2);
-        const t = Math.max(0, Math.min(1, (distance - threshold) / feather));
+        const dr = r - kr, dg = g - kg, db = b - kb;
+        const distance = dr * dr + dg * dg + db * db;
+        const thresholdSq = threshold * threshold;
+        const outerSq = (threshold + feather) * (threshold + feather);
+        const t = Math.max(0, Math.min(1, (distance - thresholdSq) / (outerSq - thresholdSq)));
         let alpha = t * t * (3 - 2 * t); // 0 = keyed background, 1 = foreground
 
         if (mask && (mode === 'ai' || mode === 'hybrid')) {
           const mx = Math.min(maskW - 1, Math.floor(x * maskW / width));
-          const person = mask[my * maskW + mx] > 0 ? 1 : 0;
+          const confidence = Math.max(0, Math.min(1, mask[my * maskW + mx]));
+          const normalized = Math.max(0, Math.min(1, (confidence - aiLow) / Math.max(0.01, aiHigh - aiLow)));
+          const person = normalized * normalized * (3 - 2 * normalized);
           alpha = mode === 'ai' ? person : alpha * person;
         }
         if (mode === 'ai' && !mask) alpha = 1;
@@ -128,13 +138,13 @@ export default function App() {
   const drawOnce = useCallback(() => {
     stopLoop();
     lastFrame.current = -1;
-    renderFrame();
+    renderFrame(canvasRef.current, false);
   }, [renderFrame, stopLoop]);
 
-  const startLoop = useCallback(() => {
+  const startLoop = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
     stopLoop();
     const tick = () => {
-      renderFrame();
+      renderFrame(targetCanvas || canvasRef.current, fullResolution);
       const video = videoRef.current;
       if (video && !video.paused && !video.ended) raf.current = requestAnimationFrame(tick);
     };
@@ -163,15 +173,15 @@ export default function App() {
       const options = {
         baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite' },
         runningMode: 'VIDEO' as const,
-        outputCategoryMask: true,
-        outputConfidenceMasks: false
+        outputCategoryMask: false,
+        outputConfidenceMasks: true
       };
       try {
         segmenter.current = await ImageSegmenter.createFromOptions(vision, { ...options, baseOptions: { ...options.baseOptions, delegate: 'GPU' } });
       } catch {
         segmenter.current = await ImageSegmenter.createFromOptions(vision, options);
       }
-      setAiReady(true); setStatus('AI đã sẵn sàng · tách người khỏi nền');
+      setAiReady(true); setStatus('AI đã sẵn sàng · mặt nạ độ tin cậy');
       drawOnce();
     } catch {
       setError('Không tải được mô hình AI. Kiểm tra mạng; Chroma Key vẫn dùng bình thường.');
@@ -217,7 +227,7 @@ export default function App() {
 
   async function exportVideo() {
     const video = videoRef.current;
-    const canvas = canvasRef.current;
+    const canvas = exportCanvasRef.current;
     if (!video || !canvas || !file || !videoReady) return;
     if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
       setError('Safari trên thiết bị này chưa hỗ trợ xuất video trực tiếp. Bạn vẫn có thể xem trước và chỉnh phông.');
@@ -251,8 +261,9 @@ export default function App() {
         const timer = window.setTimeout(() => reject(new Error('seek timeout')), 8000);
         video.addEventListener('seeked', () => { window.clearTimeout(timer); resolve(); }, { once: true });
       });
-      drawOnce();
-      mediaRecorder.start(500);
+      lastFrame.current = -1;
+      renderFrame(canvas, true);
+      mediaRecorder.start(1000);
       await video.play();
       const update = () => {
         if (!recorder.current || mediaRecorder.state !== 'recording') return;
@@ -260,7 +271,7 @@ export default function App() {
         if (video.ended) { mediaRecorder.stop(); stopLoop(); }
         else requestAnimationFrame(update);
       };
-      startLoop(); requestAnimationFrame(update);
+      startLoop(canvas, true); requestAnimationFrame(update);
     } catch {
       if (mediaRecorder.state === 'recording') mediaRecorder.stop();
       else { stream.getTracks().forEach(track => track.stop()); setExporting(false); }
@@ -293,7 +304,7 @@ export default function App() {
       <div className="preview-col">
         <div className="section-head"><div><span className="num">01</span><b>CANVAS PREVIEW</b></div><span className="live"><i/> {videoReady ? 'READY' : 'WAITING'}</span></div>
         <div className="preview checker">
-          <canvas ref={canvasRef} aria-label="Video preview with background removal"/>
+          <canvas ref={canvasRef} aria-label="Video preview with background removal"/><canvas ref={exportCanvasRef} className="export-canvas" aria-hidden="true"/>
           {!file && <div className="empty"><div className="upload-icon"><Upload size={28}/></div><b>Chọn video để bắt đầu</b><span>MP4 (H.264), MOV hoặc WebM · Tối ưu cho Safari</span><label className="primary-btn">CHỌN VIDEO<input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" onChange={e => choose(e.target.files?.[0])}/></label></div>}
           {file && !videoReady && <div className="loading-preview"><LoaderCircle className="spin" size={25}/><b>Đang tải video…</b><small>Nếu video không tương thích, thông báo sẽ hiện bên dưới.</small></div>}
           <video key={url} ref={videoRef} src={url || undefined} className="source-video" playsInline muted preload="auto"
@@ -320,7 +331,7 @@ export default function App() {
       <aside className="controls">
         <div className="section-head"><div><span className="num">02</span><b>BACKGROUND ENGINE</b></div><SlidersHorizontal size={16}/></div>
         <div className="mode-tabs"><button className={mode === 'chroma' ? 'active' : ''} onClick={() => setMode('chroma')}>CHROMA KEY</button><button className={mode === 'ai' ? 'active' : ''} onClick={() => { setMode('ai'); if (!aiReady) loadAI(); }}>AI CUTOUT</button><button className={mode === 'hybrid' ? 'active' : ''} onClick={() => { setMode('hybrid'); if (!aiReady) loadAI(); }}>HYBRID</button></div>
-        <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady ? 'Model ready · CPU/GPU' : 'Tách người khỏi nền · cần Internet'}</small></div><button onClick={loadAI} disabled={busy || aiReady}>{busy ? <LoaderCircle className="spin" size={16}/> : aiReady ? <CheckCircle2 size={17}/> : <Download size={16}/>}</button></div>
+        <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady ? 'Model ready · CPU/GPU' : 'Tách người bằng mặt nạ AI mềm · cần Internet'}</small></div><button onClick={loadAI} disabled={busy || aiReady}>{busy ? <LoaderCircle className="spin" size={16}/> : aiReady ? <CheckCircle2 size={17}/> : <Download size={16}/>}</button></div>
         <div className="control-group"><div className="group-title">KEY COLOR <span>01</span></div><div className="color-row"><input type="color" value={keyColor} onChange={e => setKeyColor(e.target.value)}/><div><b>{keyColor.toUpperCase()}</b><small>Chọn màu phông cần loại bỏ</small></div><button className="preset" onClick={() => setKeyColor('#00ff00')}>GREEN</button><button className="preset" onClick={() => setKeyColor('#0000ff')}>BLUE</button></div></div>
         <div className="control-group"><div className="group-title">KEY PARAMETERS <span>02</span></div><Slider label="Similarity" value={similarity} set={setSimilarity} hint="Độ nhạy nhận diện màu"/><Slider label="Edge softness" value={softness} set={setSoftness} hint="Làm mềm đường viền"/><Slider label="Spill suppression" value={spill} set={setSpill} hint="Giảm ám màu xanh trên chủ thể"/></div>
         <div className="control-group"><div className="group-title">OUTPUT BACKGROUND <span>03</span></div><div className="bg-options"><button className={bg === 'transparent' ? 'selected' : ''} onClick={() => setBg('transparent')}><span className="checker-mini"/>Transparent</button><button className={bg === '#111827' ? 'selected' : ''} onClick={() => setBg('#111827')}><span style={{background:'#111827'}}/>Dark</button><button className={bg === '#ffffff' ? 'selected' : ''} onClick={() => setBg('#ffffff')}><span style={{background:'#fff'}}/>White</button></div></div>
@@ -328,7 +339,7 @@ export default function App() {
         <div className="status">{busy ? <LoaderCircle className="spin" size={15}/> : <CheckCircle2 size={15}/>} {status}</div>
         <button className="export-btn" disabled={!videoReady || exporting} onClick={exportVideo}>{exporting ? <><LoaderCircle className="spin"/> ĐANG XUẤT {progress}%</> : <><Download size={18}/> EXPORT VIDEO <span>AUTO</span></>}</button>
         {exporting && <button className="cancel" onClick={cancelExport}>Hủy xuất</button>}
-        <div className="disclaimer">Lưu ý: hỗ trợ xuất phụ thuộc phiên bản Safari. Video xuất từ canvas có thể không giữ âm thanh trên iPhone; hãy kiểm tra tệp trước khi sử dụng.</div>
+        <div className="disclaimer">Lưu ý: hỗ trợ xuất phụ thuộc phiên bản Safari. Xuất dùng độ phân giải gốc của video; xử lý video dài hoặc 4K có thể mất nhiều thời gian và phụ thuộc bộ nhớ iPhone. Bản Safari có thể không giữ âm thanh gốc.</div>
       </aside>
     </section>
     <footer><span>CHROMA AI STUDIO <b>·</b> BROWSER-BASED VIDEO TOOLKIT</span><span>BUILT FOR CREATORS <b>2026</b></span></footer>
