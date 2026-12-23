@@ -17,6 +17,9 @@ export default function App() {
   const exportCanvasRef = useRef<HTMLCanvasElement>(null);
   const segmenter = useRef<ImageSegmenter | null>(null);
   const raf = useRef<number>(0);
+  const exportRaf = useRef<number>(0);
+  const exportStream = useRef<MediaStream | null>(null);
+  const exportCancelled = useRef(false);
   const urlRef = useRef('');
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -52,7 +55,8 @@ export default function App() {
     const canvas = targetCanvas || canvasRef.current;
     if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
     const frameTime = Math.round(video.currentTime * 1000);
-    if (!video.paused && frameTime === lastFrame.current) return;
+    // Do not share a frame-deduplication gate between preview and export canvases.
+    // Otherwise the preview can consume a timestamp and leave the export canvas blank.
     lastFrame.current = frameTime;
     const sourceW = video.videoWidth;
     const sourceH = video.videoHeight;
@@ -286,62 +290,192 @@ export default function App() {
   async function exportVideo() {
     const video = videoRef.current;
     const canvas = exportCanvasRef.current;
-    if (!video || !canvas || !file || !videoReady) return;
-    if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
-      setError('Safari trên thiết bị này chưa hỗ trợ xuất video trực tiếp. Bạn vẫn có thể xem trước và chỉnh phông.');
+    if (!video || !canvas || !file || !videoReady || exporting) return;
+
+    if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+      setError('Safari trên thiết bị này chưa hỗ trợ xuất video bằng trình duyệt. Bạn vẫn có thể xem trước và chỉnh phông.');
       return;
     }
-    const candidates = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
-    const mimeType = candidates.find(type => MediaRecorder.isTypeSupported(type));
-    if (!mimeType) { setError('Trình duyệt không hỗ trợ định dạng xuất video khả dụng.'); return; }
 
-    setExporting(true); setProgress(0); setError(''); chunks.current = [];
+    let mimeType = '';
+    try {
+      const candidates = [
+        'video/mp4;codecs=avc1.42E01E',
+        'video/mp4',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm'
+      ];
+      mimeType = candidates.find(type => MediaRecorder.isTypeSupported(type)) || '';
+    } catch {
+      mimeType = '';
+    }
+    if (!mimeType) {
+      setError('Trình duyệt không có định dạng ghi video được hỗ trợ. Hãy thử Safari mới hơn hoặc dùng máy tính.');
+      return;
+    }
+
+    exportCancelled.current = false;
+    setExporting(true);
+    setProgress(0);
+    setError('');
+    setStatus('Đang chuẩn bị xuất video…');
+    chunks.current = [];
+    stopLoop();
+    if (exportRaf.current) cancelAnimationFrame(exportRaf.current);
     lastFrame.current = -1;
-    renderFrame(canvas!, true);
-    const stream = canvas.captureStream(24);
-    const mediaRecorder = new MediaRecorder(stream, { mimeType });
-    recorder.current = mediaRecorder;
-    mediaRecorder.ondataavailable = event => { if (event.data.size) chunks.current.push(event.data); };
-    mediaRecorder.onerror = () => { setError('Có lỗi khi xuất video. Hãy thử video ngắn hơn.'); setExporting(false); };
-    mediaRecorder.onstop = () => {
-      const blob = new Blob(chunks.current, { type: mimeType });
-      const outputUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = outputUrl;
-      anchor.download = `${file.name.replace(/\.[^.]+$/, '') || 'chroma-export'}.${mimeType.includes('mp4') ? 'mp4' : 'webm'}`;
-      document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(outputUrl), 30000);
-      stream.getTracks().forEach(track => track.stop());
-      setExporting(false); setProgress(100); setStatus('Đã tạo tệp video');
+
+    let stream: MediaStream | null = null;
+    let mediaRecorder: MediaRecorder | null = null;
+    let finished = false;
+
+    const stopTracks = () => {
+      stream?.getTracks().forEach(track => track.stop());
+      exportStream.current = null;
     };
 
     try {
-      video.pause(); video.currentTime = 0;
+      // Seek listener is installed before changing currentTime to avoid missing
+      // Safari's fast seeked event.
+      if (video.currentTime > 0.05) {
+        await new Promise<void>((resolve, reject) => {
+          const cleanup = () => {
+            video.removeEventListener('seeked', onSeeked);
+            video.removeEventListener('error', onError);
+            window.clearTimeout(timer);
+          };
+          const onSeeked = () => { cleanup(); resolve(); };
+          const onError = () => { cleanup(); reject(new Error('Video seek failed')); };
+          const timer = window.setTimeout(() => { cleanup(); reject(new Error('Seek timeout')); }, 12000);
+          video.addEventListener('seeked', onSeeked, { once: true });
+          video.addEventListener('error', onError, { once: true });
+          video.currentTime = 0;
+        });
+      } else {
+        video.currentTime = 0;
+      }
+
       await new Promise<void>((resolve, reject) => {
-        const timer = window.setTimeout(() => reject(new Error('seek timeout')), 8000);
-        video.addEventListener('seeked', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) { resolve(); return; }
+        const timer = window.setTimeout(() => { cleanup(); reject(new Error('Frame timeout')); }, 10000);
+        const onReady = () => { cleanup(); resolve(); };
+        const onError = () => { cleanup(); reject(new Error('Decode error')); };
+        const cleanup = () => {
+          window.clearTimeout(timer);
+          video.removeEventListener('loadeddata', onReady);
+          video.removeEventListener('seeked', onReady);
+          video.removeEventListener('error', onError);
+        };
+        video.addEventListener('loadeddata', onReady, { once: true });
+        video.addEventListener('seeked', onReady, { once: true });
+        video.addEventListener('error', onError, { once: true });
       });
+
       lastFrame.current = -1;
-      lastRenderAt.current = 0;
+      renderFrame(canvas, true);
+      stream = canvas.captureStream(24);
+      exportStream.current = stream;
+
+      // Include source audio only on browsers that expose a capturable media stream.
+      // Safari often does not; in that case export remains video-only rather than failing.
+      const captureVideo = video as HTMLVideoElement & {
+        captureStream?: () => MediaStream;
+        mozCaptureStream?: () => MediaStream;
+      };
+      let audioIncluded = false;
+      try {
+        const sourceStream = captureVideo.captureStream?.() || captureVideo.mozCaptureStream?.();
+        const audioTracks = sourceStream?.getAudioTracks() || [];
+        audioTracks.forEach(track => stream?.addTrack(track));
+        audioIncluded = audioTracks.length > 0;
+      } catch {
+        audioIncluded = false;
+      }
+
+      mediaRecorder = new MediaRecorder(stream, { mimeType });
+      recorder.current = mediaRecorder;
+      mediaRecorder.ondataavailable = event => {
+        if (event.data && event.data.size > 0) chunks.current.push(event.data);
+      };
+      mediaRecorder.onerror = () => {
+        exportCancelled.current = true;
+        setError('Bộ mã hóa gặp lỗi trong khi xuất. Hãy thử video ngắn hơn hoặc giảm độ phân giải nguồn.');
+        try { if (mediaRecorder?.state === 'recording') mediaRecorder.stop(); } catch {}
+      };
+      mediaRecorder.onstop = () => {
+        if (finished) return;
+        finished = true;
+        if (exportRaf.current) cancelAnimationFrame(exportRaf.current);
+        stopLoop();
+        stopTracks();
+
+        const blob = new Blob(chunks.current, { type: mimeType });
+        chunks.current = [];
+        if (!exportCancelled.current && blob.size > 0) {
+          const outputUrl = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          const extension = mimeType.includes('mp4') ? 'mp4' : 'webm';
+          anchor.href = outputUrl;
+          anchor.download = `${file.name.replace(/\.[^.]+$/, '') || 'chroma-export'}.${extension}`;
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          window.setTimeout(() => URL.revokeObjectURL(outputUrl), 60000);
+          setProgress(100);
+          setStatus(audioIncluded ? 'Đã xuất video và âm thanh' : 'Đã xuất video (không có âm thanh)');
+          if (!audioIncluded) setError('Video đã xuất nhưng trình duyệt không cho phép lấy âm thanh gốc. Đây là giới hạn của Safari, không phải lỗi tệp.');
+        } else if (!exportCancelled.current) {
+          setError('Tệp xuất rỗng. Hãy thử lại với video ngắn hơn hoặc định dạng MP4 H.264.');
+          setStatus('Xuất video thất bại');
+        } else {
+          setStatus('Đã hủy xuất video');
+        }
+        setExporting(false);
+        recorder.current = null;
+      };
+
       mediaRecorder.start(1000);
       await video.play();
-      const update = () => {
-        if (!recorder.current || mediaRecorder.state !== 'recording') return;
-        setProgress(Math.min(99, Math.round((video.currentTime / (video.duration || 1)) * 100)));
-        if (video.ended) { mediaRecorder.stop(); stopLoop(); }
-        else requestAnimationFrame(update);
+      setStatus('Đang xử lý và ghi video…');
+
+      const updateProgress = () => {
+        if (exportCancelled.current || mediaRecorder?.state !== 'recording') return;
+        const total = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : duration;
+        setProgress(total > 0 ? Math.min(99, Math.round((video.currentTime / total) * 100)) : 0);
+        if (video.ended || (total > 0 && video.currentTime >= total - 0.04)) {
+          try { mediaRecorder?.stop(); } catch {}
+          return;
+        }
+        exportRaf.current = requestAnimationFrame(updateProgress);
       };
-      startLoop(canvas!, true); requestAnimationFrame(update);
+      startLoop(canvas, true);
+      exportRaf.current = requestAnimationFrame(updateProgress);
     } catch {
-      if (mediaRecorder.state === 'recording') mediaRecorder.stop();
-      else { stream.getTracks().forEach(track => track.stop()); setExporting(false); }
-      setError('Không thể bắt đầu xuất. Hãy nhấn phát video trước rồi thử lại.');
+      exportCancelled.current = true;
+      if (mediaRecorder?.state === 'recording') {
+        try { mediaRecorder.stop(); } catch { stopTracks(); setExporting(false); }
+      } else {
+        stopTracks();
+        setExporting(false);
+      }
+      stopLoop();
+      setStatus('Không thể bắt đầu xuất video');
+      setError('Không thể giải mã hoặc tua video để xuất. Hãy thử chọn lại tệp MP4 H.264 và đợi video tải xong.');
     }
   }
 
   function cancelExport() {
-    if (recorder.current?.state === 'recording') recorder.current.stop();
-    setExporting(false);
+    exportCancelled.current = true;
+    if (exportRaf.current) cancelAnimationFrame(exportRaf.current);
+    stopLoop();
+    if (recorder.current?.state === 'recording') {
+      try { recorder.current.stop(); } catch { setExporting(false); }
+    } else {
+      exportStream.current?.getTracks().forEach(track => track.stop());
+      exportStream.current = null;
+      setExporting(false);
+      setStatus('Đã hủy xuất video');
+    }
   }
 
   const onVideoError = () => {
