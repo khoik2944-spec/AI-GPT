@@ -184,8 +184,7 @@ export default function App() {
   }, [mode, bg]);
 
   const drawOnce = useCallback(() => {
-    // Redraw settings without stopping the playback loop; otherwise changing a
-    // slider during playback freezes the preview while the source video keeps moving.
+    // Redraw settings without interrupting the playback loop.
     lastFrame.current = -1;
     renderFrame(canvasRef.current || undefined, false);
   }, [renderFrame]);
@@ -213,6 +212,7 @@ export default function App() {
 
   useEffect(() => () => {
     stopLoop();
+    if (seekRaf.current) cancelAnimationFrame(seekRaf.current);
     segmenter.current?.close();
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
   }, [stopLoop]);
@@ -303,6 +303,8 @@ export default function App() {
     if (recorder.current?.state === 'recording' || exporting) cancelExport();
     videoRef.current?.pause();
     stopLoop();
+    if (seekRaf.current) cancelAnimationFrame(seekRaf.current);
+    seekRaf.current = 0;
     const extension = f.name.split('.').pop()?.toLowerCase() || '';
     const knownVideoExtension = ['mp4', 'mov', 'm4v', 'webm'].includes(extension);
     if (f.type && !f.type.startsWith('video/') && !knownVideoExtension) {
@@ -625,6 +627,3 @@ export default function App() {
   </main>;
 }
 
-function Slider({ label, value, set, hint }: { label: string; value: number; set: (v: number) => void; hint: string }) {
-  return <div className="slider"><div><b>{label}</b><strong>{value}%</strong></div><input type="range" min="0" max="100" value={value} onChange={e => set(Number(e.target.value))}/><small>{hint}</small></div>;
-}
