@@ -17,3 +17,5 @@ button,input,label{-webkit-tap-highlight-color:transparent}button{touch-action:m
 @media(max-width:850px){.workspace{grid-template-columns:1fr}.intro{padding:38px 0}.intro-icon{width:90px;height:90px}.controls{margin-top:5px}}
 @media(max-width:520px){.app{padding:0 16px}.top{height:68px}.topright{gap:10px;font-size:8px}.local{display:none}.intro{padding:32px 0}.intro h1{font-size:38px;letter-spacing:-1.8px}.intro p{font-size:12px}.intro-icon{display:none}.preview{aspect-ratio:4/3;min-height:190px}.controls{padding:14px}.section-head b{font-size:9px}.mobile-tip{display:flex}.transport{gap:8px}.time{font-size:9px}.fileline{font-size:9px}.mode-tabs button{font-size:8px}.color-row{gap:7px}.preset{padding:8px 6px}.bg-options{gap:5px}.bg-options button{font-size:8px}footer{font-size:8px;gap:12px;flex-wrap:wrap;margin-top:35px}}
 @supports(padding:max(0px)){.app{padding-bottom:max(0px,env(safe-area-inset-bottom))}}
+
+.export-canvas{display:none!important}
