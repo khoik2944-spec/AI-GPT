@@ -37,6 +37,11 @@ export default function App() {
   const [url, setUrl] = useState('');
   const [mode, setMode] = useState<Mode>('chroma');
   const [bg, setBg] = useState('transparent');
+  const [keyColor, setKeyColor] = useState('#00ff00');
+  const [autoKey, setAutoKey] = useState(true);
+  const [outlineEnabled, setOutlineEnabled] = useState(false);
+  const [outlineColor, setOutlineColor] = useState('#00e5ff');
+  const [outlineWidth, setOutlineWidth] = useState(2);
   const [busy, setBusy] = useState(false);
   const [aiReady, setAiReady] = useState(false);
   const [status, setStatus] = useState('Chọn video để bắt đầu');
@@ -139,14 +144,22 @@ export default function App() {
     } else if (!autoKeyColor.current) {
       autoKeyColor.current = { r: 0, g: 255, b: 0, kind: 'green' };
     }
-    const key = autoKeyColor.current;
+    const autoKeyValue = autoKeyColor.current;
+    const manualRgb = keyColor.match(/[0-9a-f]{2}/gi)?.map(v => parseInt(v, 16)) || [0, 255, 0];
+    const key = autoKey
+      ? (autoKeyValue || { r: 0, g: 255, b: 0, kind: 'green' as const })
+      : { r: manualRgb[0] ?? 0, g: manualRgb[1] ?? 255, b: manualRgb[2] ?? 0,
+          kind: (manualRgb[1] >= manualRgb[0] && manualRgb[1] >= manualRgb[2] ? 'green' : 'blue') as 'green' | 'blue' };
     const kr = key.r, kg = key.g, kb = key.b;
-    const threshold = 84;
-    const feather = 36;
+    // Slightly softer transition reduces jagged edges without expanding the
+    // fully-transparent key region too aggressively.
+    const threshold = 72;
+    const feather = 52;
     const aiLow = 0.34;
     const aiHigh = 0.72;
     const thresholdSq = threshold * threshold;
     const outerSq = (threshold + feather) * (threshold + feather);
+    const alphaMap = new Uint8Array(width * height);
     for (let y = 0, i = 0; y < height; y++) {
       const my = mask && maskH ? Math.min(maskH - 1, Math.floor(y * maskH / height)) : 0;
       for (let x = 0; x < width; x++, i++) {
@@ -165,29 +178,56 @@ export default function App() {
           alpha = mode === 'ai' ? person : alpha * person;
         }
 
-        // Spill suppression works on both soft edges and nearly-solid pixels.
-        // First estimate the un-matted foreground (inverse alpha composite), then
-        // gently suppress residual key-colour dominance to avoid green halos.
-        if (alpha > 0.08 && alpha < 0.999) {
-          const invAlpha = 1 / Math.max(alpha, 0.22);
-          const mix = Math.max(0, Math.min(0.78, (0.96 - alpha) * 1.05));
+        // Decontaminate only semi-transparent edge pixels. The old pass also
+        // altered opaque foreground pixels, shifting legitimate green clothing.
+        if (alpha > 0.06 && alpha < 0.985) {
+          const invAlpha = 1 / Math.max(alpha, 0.28);
+          const mix = Math.min(0.9, (0.985 - alpha) * 1.18);
           const rr = Math.max(0, Math.min(255, (r - kr * (1 - alpha)) * invAlpha));
           const rg = Math.max(0, Math.min(255, (g - kg * (1 - alpha)) * invAlpha));
           const rb = Math.max(0, Math.min(255, (b - kb * (1 - alpha)) * invAlpha));
           pixels[p] = Math.round(r * (1 - mix) + rr * mix);
           pixels[p + 1] = Math.round(g * (1 - mix) + rg * mix);
           pixels[p + 2] = Math.round(b * (1 - mix) + rb * mix);
-        }
-        // A light second pass also removes spill on opaque hair/clothing edges.
-        const spillStrength = Math.max(0.12, Math.min(0.92, (1 - alpha) * 1.15 + 0.12));
-        if (key.kind === 'green') {
-          const excess = Math.max(0, pixels[p + 1] - Math.max(pixels[p], pixels[p + 2]));
-          pixels[p + 1] = Math.max(0, pixels[p + 1] - excess * spillStrength * 0.82);
-        } else {
-          const excess = Math.max(0, pixels[p + 2] - Math.max(pixels[p], pixels[p + 1]));
-          pixels[p + 2] = Math.max(0, pixels[p + 2] - excess * spillStrength * 0.82);
+
+          // Edge-only spill suppression: never desaturate solid foreground.
+          const spillStrength = Math.max(0, Math.min(1, (0.985 - alpha) * 1.35));
+          if (key.kind === 'green') {
+            const excess = Math.max(0, pixels[p + 1] - Math.max(pixels[p], pixels[p + 2]));
+            pixels[p + 1] = Math.max(0, pixels[p + 1] - excess * spillStrength);
+          } else {
+            const excess = Math.max(0, pixels[p + 2] - Math.max(pixels[p], pixels[p + 1]));
+            pixels[p + 2] = Math.max(0, pixels[p + 2] - excess * spillStrength);
+          }
         }
         pixels[p + 3] = Math.round(pixels[p + 3] * alpha);
+        alphaMap[i] = pixels[p + 3];
+      }
+    }
+
+    // Optional decorative outline is a separate pass and never participates in
+    // keying or spill removal. Draw only outside the detected subject edge.
+    if (outlineEnabled) {
+      const rgb = outlineColor.match(/[0-9a-f]{2}/gi)?.map(v => parseInt(v, 16)) || [0, 229, 255];
+      const radius = Math.max(1, Math.min(4, outlineWidth));
+      const edgePixels: number[] = [];
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        if (alphaMap[i] > 24) continue;
+        let nearSubject = false;
+        for (let oy = -radius; oy <= radius && !nearSubject; oy++) {
+          for (let ox = -radius; ox <= radius; ox++) {
+            if (ox * ox + oy * oy > radius * radius) continue;
+            const nx = x + ox, ny = y + oy;
+            if (nx >= 0 && nx < width && ny >= 0 && ny < height && alphaMap[ny * width + nx] > 150) {
+              nearSubject = true; break;
+            }
+          }
+        }
+        if (nearSubject) edgePixels.push(i * 4);
+      }
+      for (const p of edgePixels) {
+        pixels[p] = rgb[0]; pixels[p + 1] = rgb[1]; pixels[p + 2] = rgb[2]; pixels[p + 3] = 235;
       }
     }
     ctx.putImageData(frame, 0, 0);
@@ -197,7 +237,7 @@ export default function App() {
       ctx.fillRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'source-over';
     }
-  }, [mode, bg]);
+  }, [mode, bg, keyColor, autoKey, outlineEnabled, outlineColor, outlineWidth]);
 
   const drawOnce = useCallback(() => {
     // Redraw settings without interrupting the playback loop.
@@ -640,8 +680,25 @@ export default function App() {
         <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady ? 'Model ready · chỉ nhận diện người' : 'Tách người bằng AI · cần Internet, không phải nhận diện mọi vật thể'}</small></div><button onClick={loadAI} disabled={busy || aiReady}>{busy ? <LoaderCircle className="spin" size={16}/> : aiReady ? <CheckCircle2 size={17}/> : <Download size={16}/>}</button></div>
         <div className="auto-engine">
           <span className="auto-pulse"></span>
-          <div><b>AUTO EDGE ENGINE</b><small>Tự nhận diện phông xanh / xanh dương, làm mượt viền và khử ám màu theo từng khung hình.</small></div>
-          <strong>AUTO</strong>
+          <div><b>EDGE DECONTAMINATION</b><small>Khử ám màu chỉ ở vùng viền bán trong suốt; giữ nguyên màu gốc ở phần vật thể đặc.</small></div>
+          <strong>EDGE</strong>
+        </div>
+        <div className="control-group">
+          <div className="group-title">KEY COLOR / MÀU CẦN XÓA <span>03</span></div>
+          <div className="color-row">
+            <input aria-label="Chọn màu phông cần xóa" type="color" value={keyColor} onChange={e => { setKeyColor(e.target.value); setAutoKey(false); }}/>
+            <div><b>{autoKey ? 'Tự nhận diện màu phông' : 'Màu xóa tùy chỉnh'}</b><small>Chọn xanh lá, xanh dương hoặc màu phông bất kỳ.</small></div>
+            <button className="preset" onClick={() => setAutoKey(v => !v)}>{autoKey ? 'AUTO' : 'MANUAL'}</button>
+          </div>
+        </div>
+        <div className="control-group">
+          <div className="group-title">OUTLINE / VIỀN TRANG TRÍ <span>04</span></div>
+          <div className="color-row">
+            <input aria-label="Màu viền vật thể" type="color" value={outlineColor} onChange={e => setOutlineColor(e.target.value)} />
+            <div><b>Tô viền vật thể</b><small>Hiệu ứng độc lập, không dùng để che viền xanh.</small></div>
+            <button className="preset" onClick={() => setOutlineEnabled(v => !v)}>{outlineEnabled ? 'ON' : 'OFF'}</button>
+          </div>
+          {outlineEnabled && <div className="slider"><div><b>Độ dày viền</b><strong>{outlineWidth}px</strong></div><input type="range" min="1" max="4" step="1" value={outlineWidth} onChange={e => setOutlineWidth(Number(e.target.value))}/></div>}
         </div>
         <div className="control-group"><div className="group-title">OUTPUT BACKGROUND <span>03</span></div><div className="bg-options"><button className={bg === 'transparent' ? 'selected' : ''} onClick={() => setBg('transparent')}><span className="checker-mini"/>Transparent</button><button className={bg === '#111827' ? 'selected' : ''} onClick={() => setBg('#111827')}><span style={{background:'#111827'}}/>Dark</button><button className={bg === '#ffffff' ? 'selected' : ''} onClick={() => setBg('#ffffff')}><span style={{background:'#fff'}}/>White</button></div></div>
         {error && <div className="error"><AlertCircle size={16}/>{error}<button onClick={() => setError('')} aria-label="Đóng thông báo"><X size={13}/></button></div>}
