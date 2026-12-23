@@ -21,6 +21,7 @@ export default function App() {
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const lastFrame = useRef(-1);
+  const lastRenderAt = useRef(0);
 
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState('');
@@ -98,6 +99,8 @@ export default function App() {
     const feather = Math.max(4, softness * 1.25);
     const aiLow = 0.28 + (100 - softness) * 0.0015;
     const aiHigh = Math.min(0.98, aiLow + 0.28 + softness * 0.002);
+    const thresholdSq = threshold * threshold;
+    const outerSq = (threshold + feather) * (threshold + feather);
     for (let y = 0, i = 0; y < height; y++) {
       const my = mask && maskH ? Math.min(maskH - 1, Math.floor(y * maskH / height)) : 0;
       for (let x = 0; x < width; x++, i++) {
@@ -105,8 +108,6 @@ export default function App() {
         const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2];
         const dr = r - kr, dg = g - kg, db = b - kb;
         const distance = dr * dr + dg * dg + db * db;
-        const thresholdSq = threshold * threshold;
-        const outerSq = (threshold + feather) * (threshold + feather);
         const t = Math.max(0, Math.min(1, (distance - thresholdSq) / (outerSq - thresholdSq)));
         let alpha = t * t * (3 - 2 * t); // 0 = keyed background, 1 = foreground
 
@@ -143,8 +144,11 @@ export default function App() {
 
   const startLoop = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
     stopLoop();
-    const tick = () => {
-      renderFrame(targetCanvas || canvasRef.current, fullResolution);
+    const tick = (now: number) => {
+      if (now - lastRenderAt.current >= 1000 / 24) {
+        lastRenderAt.current = now;
+        renderFrame(targetCanvas || canvasRef.current, fullResolution);
+      }
       const video = videoRef.current;
       if (video && !video.paused && !video.ended) raf.current = requestAnimationFrame(tick);
     };
@@ -262,6 +266,7 @@ export default function App() {
         video.addEventListener('seeked', () => { window.clearTimeout(timer); resolve(); }, { once: true });
       });
       lastFrame.current = -1;
+      lastRenderAt.current = 0;
       renderFrame(canvas, true);
       mediaRecorder.start(1000);
       await video.play();
