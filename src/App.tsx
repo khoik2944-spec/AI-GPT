@@ -242,6 +242,8 @@ export default function App() {
     if (!mimeType) { setError('Trình duyệt không hỗ trợ định dạng xuất video khả dụng.'); return; }
 
     setExporting(true); setProgress(0); setError(''); chunks.current = [];
+    lastFrame.current = -1;
+    renderFrame(canvas!, true);
     const stream = canvas.captureStream(24);
     const mediaRecorder = new MediaRecorder(stream, { mimeType });
     recorder.current = mediaRecorder;
@@ -267,7 +269,6 @@ export default function App() {
       });
       lastFrame.current = -1;
       lastRenderAt.current = 0;
-      renderFrame(canvas!, true);
       mediaRecorder.start(1000);
       await video.play();
       const update = () => {
