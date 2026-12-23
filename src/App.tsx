@@ -25,6 +25,8 @@ export default function App() {
   const chunks = useRef<Blob[]>([]);
   const lastFrame = useRef(-1);
   const lastRenderAt = useRef(0);
+  const lastAiTimestamp = useRef(0);
+  const cachedMask = useRef<{ time: number; data: Float32Array; width: number; height: number } | null>(null);
 
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState('');
@@ -84,16 +86,34 @@ export default function App() {
     let maskH = 0;
 
     if ((mode === 'ai' || mode === 'hybrid') && segmenter.current) {
-      try {
-        const result = segmenter.current.segmentForVideo(video, Math.round(video.currentTime * 1000));
-        const confidenceMask = result.confidenceMasks?.[1] || result.confidenceMasks?.[0];
-        if (confidenceMask) {
-          mask = confidenceMask.getAsFloat32Array().slice();
-          maskW = confidenceMask.width;
-          maskH = confidenceMask.height;
+      const sourceTime = Math.round(video.currentTime * 1000);
+      if (cachedMask.current?.time === sourceTime) {
+        mask = cachedMask.current.data;
+        maskW = cachedMask.current.width;
+        maskH = cachedMask.current.height;
+      } else {
+        try {
+          // MediaPipe VIDEO timestamps must move forward even after the user seeks backwards.
+          const aiTimestamp = Math.max(performance.now(), lastAiTimestamp.current + 1);
+          lastAiTimestamp.current = aiTimestamp;
+          const result = segmenter.current.segmentForVideo(video, aiTimestamp);
+          const confidenceMask = result.confidenceMasks?.[1] || result.confidenceMasks?.[0];
+          if (confidenceMask) {
+            mask = confidenceMask.getAsFloat32Array().slice();
+            maskW = confidenceMask.width;
+            maskH = confidenceMask.height;
+            cachedMask.current = { time: sourceTime, data: mask, width: maskW, height: maskH };
+          }
+          result.close();
+        } catch {
+          // Reuse the last valid mask rather than flashing back to the unprocessed frame.
+          if (cachedMask.current) {
+            mask = cachedMask.current.data;
+            maskW = cachedMask.current.width;
+            maskH = cachedMask.current.height;
+          }
         }
-        result.close();
-      } catch { /* Keep chroma processing available if AI inference skips a frame. */ }
+      }
     }
 
     const kr = parseInt(keyColor.slice(1, 3), 16);
@@ -243,6 +263,8 @@ export default function App() {
       } catch {
         segmenter.current = await ImageSegmenter.createFromOptions(vision, options);
       }
+      cachedMask.current = null;
+      lastAiTimestamp.current = 0;
       setAiReady(true); setStatus('AI đã sẵn sàng · mặt nạ độ tin cậy');
       drawOnce();
     } catch {
@@ -270,6 +292,7 @@ export default function App() {
     setDuration(0); setCurrentTime(0); setProgress(0); setError('');
     setStatus('Đang nạp video…');
     lastFrame.current = -1;
+    cachedMask.current = null;
   }
 
   async function playVideo() {
