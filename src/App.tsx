@@ -28,7 +28,7 @@ export default function App() {
   const lastRenderAt = useRef(0);
   const lastAiTimestamp = useRef(0);
   const cachedMask = useRef<{ time: number; data: Float32Array; width: number; height: number } | null>(null);
-  const autoKeyColor = useRef<{ r: number; g: number; b: number; kind: 'green' | 'blue' } | null>(null);
+  const autoKeyColor = useRef<{ r: number; g: number; b: number; kind: 'red' | 'green' | 'blue' } | null>(null);
   const seekRaf = useRef<number>(0);
   const pendingSeek = useRef(0);
   const lastSeekAt = useRef(0);
@@ -149,7 +149,7 @@ export default function App() {
     const key = autoKey
       ? (autoKeyValue || { r: 0, g: 255, b: 0, kind: 'green' as const })
       : { r: manualRgb[0] ?? 0, g: manualRgb[1] ?? 255, b: manualRgb[2] ?? 0,
-          kind: (manualRgb[1] >= manualRgb[0] && manualRgb[1] >= manualRgb[2] ? 'green' : 'blue') as 'green' | 'blue' };
+          kind: (manualRgb[0] >= manualRgb[1] && manualRgb[0] >= manualRgb[2] ? 'red' : manualRgb[1] >= manualRgb[2] ? 'green' : 'blue') as 'red' | 'green' | 'blue' };
     const kr = key.r, kg = key.g, kb = key.b;
     // Slightly softer transition reduces jagged edges without expanding the
     // fully-transparent key region too aggressively.
@@ -195,9 +195,12 @@ export default function App() {
           if (key.kind === 'green') {
             const excess = Math.max(0, pixels[p + 1] - Math.max(pixels[p], pixels[p + 2]));
             pixels[p + 1] = Math.max(0, pixels[p + 1] - excess * spillStrength);
-          } else {
+          } else if (key.kind === 'blue') {
             const excess = Math.max(0, pixels[p + 2] - Math.max(pixels[p], pixels[p + 1]));
             pixels[p + 2] = Math.max(0, pixels[p + 2] - excess * spillStrength);
+          } else {
+            const excess = Math.max(0, pixels[p] - Math.max(pixels[p + 1], pixels[p + 2]));
+            pixels[p] = Math.max(0, pixels[p] - excess * spillStrength);
           }
         }
         pixels[p + 3] = Math.round(pixels[p + 3] * alpha);
