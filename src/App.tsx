@@ -164,17 +164,27 @@ export default function App() {
           alpha = mode === 'ai' ? person : alpha * person;
         }
 
-        // Automatic edge decontamination: remove the detected screen tint from
-        // semi-transparent edge pixels without recolouring the solid subject.
-        if (alpha > 0 && alpha < 0.995) {
-          const edge = (1 - alpha) * 0.92;
-          if (key.kind === 'green') {
-            const excess = Math.max(0, pixels[p + 1] - Math.max(pixels[p], pixels[p + 2]));
-            pixels[p + 1] = Math.max(0, pixels[p + 1] - excess * edge);
-          } else {
-            const excess = Math.max(0, pixels[p + 2] - Math.max(pixels[p], pixels[p + 1]));
-            pixels[p + 2] = Math.max(0, pixels[p + 2] - excess * edge);
-          }
+        // Spill suppression works on both soft edges and nearly-solid pixels.
+        // First estimate the un-matted foreground (inverse alpha composite), then
+        // gently suppress residual key-colour dominance to avoid green halos.
+        if (alpha > 0.08 && alpha < 0.999) {
+          const invAlpha = 1 / Math.max(alpha, 0.22);
+          const mix = Math.max(0, Math.min(0.78, (0.96 - alpha) * 1.05));
+          const rr = Math.max(0, Math.min(255, (r - kr * (1 - alpha)) * invAlpha));
+          const rg = Math.max(0, Math.min(255, (g - kg * (1 - alpha)) * invAlpha));
+          const rb = Math.max(0, Math.min(255, (b - kb * (1 - alpha)) * invAlpha));
+          pixels[p] = Math.round(r * (1 - mix) + rr * mix);
+          pixels[p + 1] = Math.round(g * (1 - mix) + rg * mix);
+          pixels[p + 2] = Math.round(b * (1 - mix) + rb * mix);
+        }
+        // A light second pass also removes spill on opaque hair/clothing edges.
+        const spillStrength = Math.max(0.12, Math.min(0.92, (1 - alpha) * 1.15 + 0.12));
+        if (key.kind === 'green') {
+          const excess = Math.max(0, pixels[p + 1] - Math.max(pixels[p], pixels[p + 2]));
+          pixels[p + 1] = Math.max(0, pixels[p + 1] - excess * spillStrength * 0.82);
+        } else {
+          const excess = Math.max(0, pixels[p + 2] - Math.max(pixels[p], pixels[p + 1]));
+          pixels[p + 2] = Math.max(0, pixels[p + 2] - excess * spillStrength * 0.82);
         }
         pixels[p + 3] = Math.round(pixels[p + 3] * alpha);
       }
