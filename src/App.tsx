@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownToLine, Check, Clipboard, ExternalLink, Film, Link2, LoaderCircle, Share2, Smartphone, Youtube, Video, AlertCircle } from 'lucide-react';
+import { ArrowDownToLine, Check, Clipboard, ExternalLink, Film, Link2, LoaderCircle, Share2, Smartphone, Youtube, Video, AlertCircle, ShieldCheck } from 'lucide-react';
 
 const API_BASE = ((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const MAX_SHARE_BYTES = 300 * 1024 * 1024;
+type VideoFormat = { id: string; label: string; url: string; mimeType?: string; fileSize?: number };
 const MEDIA_EXTENSIONS = /\.(mp4|mov|m4v|webm|m4a)(?:$|\?)/i;
 
 function platformName(raw: string) {
@@ -23,7 +25,10 @@ function isDirectMedia(raw: string) {
 
 export default function App() {
   const [link, setLink] = useState('');
-  const [videoUrl, setVideoUrl] = useState('');
+  const [formats, setFormats] = useState<VideoFormat[]>([]);
+  const [selectedFormat, setSelectedFormat] = useState('');
+  const activeFormat = useMemo(() => formats.find(f => f.id === selectedFormat) || formats[0], [formats, selectedFormat]);
+  const videoUrl = activeFormat?.url || ''; 
   const [fileName, setFileName] = useState('video');
   const [busy, setBusy] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -33,20 +38,21 @@ export default function App() {
   const [quality, setQuality] = useState('original');
   const [copied, setCopied] = useState(false);
 
-  const direct = useMemo(() => isDirectMedia(videoUrl), [videoUrl]);
+  const direct = useMemo(() => isDirectMedia(link), [link]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const incoming = params.get('url') || params.get('share') || '';
     if (incoming) {
       setLink(incoming);
+      void resolveLink(incoming);
       // A Shortcut can pass the shared URL as ?url=... .
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
 
   async function resolveLink(value = link) {
-    setError(''); setMessage(''); setVideoUrl('');
+    setError(''); setMessage(''); setFormats([]); setSelectedFormat('');
     const trimmed = value.trim();
     if (!trimmed) { setError('Hãy dán liên kết video trước.'); return; }
     let parsed: URL;
@@ -61,7 +67,8 @@ export default function App() {
     setQuality('original');
 
     if (isDirectMedia(trimmed)) {
-      setVideoUrl(trimmed);
+      setFormats([{ id: 'original', label: 'Chất lượng gốc', url: trimmed }]);
+      setSelectedFormat('original');
       setFileName(decodeURIComponent(parsed.pathname.split('/').pop() || 'video').replace(/\.[^.]+$/, '') || 'video');
       setMessage('Đã nhận liên kết tệp video trực tiếp. Chất lượng gốc được giữ nguyên.');
       return;
@@ -82,7 +89,11 @@ export default function App() {
       if (!response.ok) throw new Error('Không phân tích được liên kết này.');
       const data = await response.json();
       if (!data.previewUrl) throw new Error(data.message || 'Nguồn này chưa có video xem trước hoặc không được hỗ trợ.');
-      setVideoUrl(data.previewUrl);
+      const incomingFormats: VideoFormat[] = Array.isArray(data.formats) ? data.formats.filter((f: any) => f && typeof f.id === 'string' && typeof f.label === 'string' && typeof f.url === 'string' && /^https?:\/\//i.test(f.url)) : [];
+      const available = incomingFormats.length ? incomingFormats : (data.previewUrl ? [{ id: 'original', label: 'Chất lượng gốc', url: data.previewUrl }] : []);
+      if (!available.length) throw new Error(data.message || 'Nguồn này chưa có video xem trước hoặc không được hỗ trợ.');
+      setFormats(available);
+      setSelectedFormat(available[0].id);
       setFileName(data.title || 'video');
       setMessage(data.message || 'Đã tìm thấy nguồn video.');
     } catch (e) {
@@ -96,10 +107,14 @@ export default function App() {
     try {
       const response = await fetch(videoUrl);
       if (!response.ok) throw new Error('Không thể tải dữ liệu video từ nguồn này.');
+      const contentLength = Number(response.headers.get('content-length') || activeFormat?.fileSize || 0);
+      if (contentLength > MAX_SHARE_BYTES) throw new Error('Video lớn hơn 300 MB; Safari có thể thiếu bộ nhớ để chia sẻ.');
       const blob = await response.blob();
-      if (!blob.type.startsWith('video/')) throw new Error('Nguồn trả về không phải tệp video.');
-      const ext = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('quicktime') ? 'mov' : 'webm';
-      const file = new File([blob], (fileName || 'video') + '.' + ext, { type: blob.type });
+      if (blob.size > MAX_SHARE_BYTES) throw new Error('Video lớn hơn 300 MB; hãy thử tệp nhỏ hơn để tránh Safari thiếu bộ nhớ.');
+      const mime = blob.type || activeFormat?.mimeType || '';
+      if (!mime.startsWith('video/')) throw new Error('Nguồn trả về không phải tệp video hợp lệ.');
+      const ext = mime.includes('quicktime') ? 'mov' : mime.includes('webm') ? 'webm' : 'mp4';
+      const file = new File([blob], (fileName || 'video') + '.' + ext, { type: mime });
       if (!navigator.share || !navigator.canShare?.({ files: [file] })) {
         throw new Error('Safari chưa hỗ trợ chia sẻ tệp video này. Hãy mở link trực tiếp hoặc thử nguồn MP4.');
       }
@@ -141,9 +156,9 @@ export default function App() {
     </section>
 
     {videoUrl && <section className="result-panel">
-      <div className="result-top"><div><span className="result-label">VIDEO SẴN SÀNG</span><h2>{fileName}</h2><small>{platform || 'Video trực tiếp'} · {direct ? 'Tệp gốc' : 'Nguồn được hỗ trợ'}</small></div><span className="quality-badge">ORIGINAL</span></div>
-      <video className="result-video" src={videoUrl} controls playsInline preload="metadata"/>
-      <div className="quality-row"><label htmlFor="quality">CHẤT LƯỢNG</label><select id="quality" value={quality} onChange={e => setQuality(e.target.value)}><option value="original">Chất lượng gốc</option></select></div>
+      <div className="result-top"><div><span className="result-label">VIDEO SẴN SÀNG</span><h2>{fileName}</h2><small>{platform || 'Video trực tiếp'} · {direct ? 'Tệp gốc' : 'Nguồn được hỗ trợ'}</small></div><span className="quality-badge">{activeFormat?.label || 'ORIGINAL'}</span></div>
+      <video key={videoUrl} className="result-video" src={videoUrl} controls playsInline preload="metadata"/>
+      <div className="quality-row"><label htmlFor="quality">CHẤT LƯỢNG</label><select id="quality" value={selectedFormat} onChange={e => setSelectedFormat(e.target.value)} disabled={formats.length < 2}>{formats.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}</select></div>
       <button className="save-photo-btn" onClick={saveToPhotos} disabled={sharing}>{sharing ? <><LoaderCircle className="spin"/> ĐANG CHUẨN BỊ...</> : <><Share2 size={19}/> LƯU VÀO ẢNH</>}</button>
       <p className="ios-hint"><Smartphone size={15}/> Khi bảng chia sẻ iPhone hiện ra, chọn <b>Lưu video</b>. Nếu không thấy lựa chọn này, định dạng hoặc nguồn video có thể chưa tương thích với Ảnh.</p>
     </section>}
@@ -158,7 +173,8 @@ export default function App() {
       <div className="panel-heading"><span>02</span><h3>NHỮNG GÌ CẦN BIẾT</h3></div>
       <div className="support-grid">
         <div><Youtube size={19}/><b>YouTube / TikTok</b><p>Link trang xem cần máy chủ tương thích và quyền tải hợp lệ; không thể xử lý chỉ bằng GitHub Pages.</p></div>
-        <div><Video size={19}/><b>Link MP4 trực tiếp</b><p>Có thể xem trực tiếp. Lưu vào Ảnh còn phụ thuộc CORS, codec và khả năng chia sẻ của Safari.</p></div>
+        <div><Video size={19}/><b>Link video trực tiếp</b><p>Có thể phát nếu URL truy cập được. Lưu vào Ảnh còn phụ thuộc CORS, codec, dung lượng và Safari.</p></div>
+        <div><ShieldCheck size={19}/><b>Chất lượng video</b><p>Chỉ hiện nhiều mức khi backend trả về nhiều định dạng thật; không tự tạo 1080p từ nguồn thấp hơn.</p></div>
         <div><Smartphone size={19}/><b>iPhone Photos</b><p>Website không ghi thẳng vào thư viện Ảnh. iOS yêu cầu người dùng xác nhận qua bảng chia sẻ.</p></div>
       </div>
     </section>
