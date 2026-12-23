@@ -155,10 +155,11 @@ export default function App() {
   }, [mode, keyColor, similarity, softness, spill, bg]);
 
   const drawOnce = useCallback(() => {
-    stopLoop();
+    // Redraw settings without stopping the playback loop; otherwise changing a
+    // slider during playback freezes the preview while the source video keeps moving.
     lastFrame.current = -1;
     renderFrame(canvasRef.current || undefined, false);
-  }, [renderFrame, stopLoop]);
+  }, [renderFrame]);
 
   const startLoop = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
     stopLoop();
