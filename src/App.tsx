@@ -139,7 +139,7 @@ export default function App() {
   const drawOnce = useCallback(() => {
     stopLoop();
     lastFrame.current = -1;
-    renderFrame(canvasRef.current, false);
+    renderFrame(canvasRef.current || undefined, false);
   }, [renderFrame, stopLoop]);
 
   const startLoop = useCallback((targetCanvas?: HTMLCanvasElement, fullResolution = false) => {
@@ -147,7 +147,7 @@ export default function App() {
     const tick = (now: number) => {
       if (now - lastRenderAt.current >= 1000 / 24) {
         lastRenderAt.current = now;
-        renderFrame(targetCanvas || canvasRef.current, fullResolution);
+        renderFrame(targetCanvas || canvasRef.current || undefined, fullResolution);
       }
       const video = videoRef.current;
       if (video && !video.paused && !video.ended) raf.current = requestAnimationFrame(tick);
