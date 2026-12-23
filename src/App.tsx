@@ -169,6 +169,60 @@ export default function App() {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
   }, [stopLoop]);
 
+  // Explicitly initialise each selected file. Safari can leave a newly assigned
+  // object URL in HAVE_NOTHING unless load() is called after the element mounts.
+  useEffect(() => {
+    if (!url) return;
+    const video = videoRef.current;
+    if (!video) return;
+    let timeoutId: number | undefined;
+    let settled = false;
+
+    const markReady = () => {
+      if (settled || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return;
+      settled = true;
+      if (timeoutId) window.clearTimeout(timeoutId);
+      setVideoReady(true);
+      setDuration(Number.isFinite(video.duration) ? video.duration : 0);
+      setStatus('Video đã sẵn sàng');
+      setError('');
+      lastFrame.current = -1;
+    };
+    const markFailed = () => {
+      if (timeoutId) window.clearTimeout(timeoutId);
+      // Let the existing onError handler provide the browser-specific message.
+      if (video.error) onVideoError();
+    };
+
+    video.preload = 'auto';
+    video.muted = true;
+    video.playsInline = true;
+    video.addEventListener('loadeddata', markReady);
+    video.addEventListener('canplay', markReady);
+    video.addEventListener('error', markFailed);
+    timeoutId = window.setTimeout(() => {
+      if (!settled && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        const code = video.error?.code;
+        setVideoReady(false);
+        setStatus('Video chưa giải mã được');
+        setError(code
+          ? 'Safari không giải mã được video này. Hãy thử xuất lại thành MP4 H.264 (video + âm thanh AAC).'
+          : 'Safari chưa đọc được dữ liệu video. Hãy thử chọn lại tệp hoặc dùng MP4 H.264.');
+      }
+    }, 20000);
+
+    // Calling load() after src is present makes Safari restart resource selection.
+    video.load();
+    markReady();
+
+    return () => {
+      if (timeoutId) window.clearTimeout(timeoutId);
+      video.removeEventListener('loadeddata', markReady);
+      video.removeEventListener('canplay', markReady);
+      video.removeEventListener('error', markFailed);
+    };
+  }, [url]);
+
   async function loadAI() {
     if (segmenter.current || busy) return;
     setBusy(true); setStatus('Đang tải mô hình AI…'); setError('');
