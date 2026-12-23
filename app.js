@@ -89,12 +89,35 @@ document.addEventListener("click",e=>{
 document.addEventListener("input",e=>{if(e.target.id==="noteText")state.notes=e.target.value});
 $("browserForm").addEventListener?.("submit",()=>{});
 document.addEventListener("submit",e=>{if(e.target.id==="browserForm"){e.preventDefault();let v=$("browserInput").value.trim();if(v){let url=/^https?:\/\//i.test(v)?v:"https://www.google.com/search?q="+encodeURIComponent(v);window.open(url,"_blank","noopener")}}});
-let startY=0,startX=0;
-els.screen.addEventListener("touchstart",e=>{const t=e.touches[0];startY=t.clientY;startX=t.clientX},{passive:true});
-els.screen.addEventListener("touchend",e=>{if(!state.powered)return;const t=e.changedTouches[0],dy=t.clientY-startY,dx=t.clientX-startX;if(Math.abs(dy)<45||Math.abs(dy)<Math.abs(dx))return;if(dy<0){if(state.locked)unlock();else if(state.currentApp)closeApp();else if(state.cc)state.cc=false}else if(startY<55&&!state.locked){toggleCC()}},{passive:true});
-let mouseY=0;
-els.screen.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")mouseY=e.clientY});
-els.screen.addEventListener("pointerup",e=>{if(e.pointerType!=="mouse"||!state.powered)return;const dy=e.clientY-mouseY;if(Math.abs(dy)<65)return;if(dy<0){if(state.locked)unlock();else if(state.currentApp)closeApp()}else if(mouseY<55&&!state.locked)toggleCC()});
+// One gesture engine for touch, pen and mouse. Ignore app content so normal scrolling still works.
+let gestureStart=null;
+els.screen.addEventListener("pointerdown",e=>{
+ if(!state.powered||e.button!==0)return;
+ const target=e.target;
+ if(target.closest("button,input,textarea,.app-body"))return;
+ const rect=els.screen.getBoundingClientRect();
+ gestureStart={x:e.clientX,y:e.clientY,time:Date.now(),height:rect.height,width:rect.width};
+},{passive:true});
+window.addEventListener("pointerup",e=>{
+ if(!gestureStart||!state.powered)return;
+ const g=gestureStart;gestureStart=null;
+ const dx=e.clientX-g.x,dy=e.clientY-g.y;
+ if(Date.now()-g.time>1100||Math.max(Math.abs(dx),Math.abs(dy))<32)return;
+ if(Math.abs(dy)<Math.abs(dx)*1.15)return;
+ const fromTop=g.y<Math.max(90,g.height*.12);
+ const fromBottom=g.y>g.height-Math.max(100,g.height*.14);
+ if(dy<0){
+  if(state.cc){toggleCC();return}
+  if(state.locked){unlock();return}
+  if(state.currentApp&&fromBottom){closeApp();return}
+  if(!state.currentApp&&fromBottom){toast("Đang ở Màn hình chính");return}
+ }else{
+  if(state.cc){toggleCC();return}
+  if(!state.locked&&fromTop){toggleCC();return}
+  if(!state.locked&&!state.currentApp){toast("Tìm kiếm");return}
+ }
+},{passive:true});
+window.addEventListener("pointercancel",()=>{gestureStart=null},{passive:true});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(state.cc)toggleCC();else if(state.currentApp)closeApp();else if(!state.locked)lock()}});
 refreshToggles();updateClock();setInterval(updateClock,1000);
 })();
