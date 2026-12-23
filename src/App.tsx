@@ -162,7 +162,7 @@ export default function App() {
 
     <section className="how-panel">
       <div className="panel-heading"><span>01</span><h3>DÙNG VỚI PHÍM TẮT IPHONE</h3></div>
-      <ol><li>Mở video → Chia sẻ → Sao chép liên kết.</li><li>Chạy phím tắt KHOI VIDEO SAVE và truyền liên kết vào website.</li><li>Chọn video/định dạng được hỗ trợ rồi lưu vào Ảnh.</li></ol>
+      <ol><li>Mở ứng dụng Phím tắt, tạo phím tắt mới và bật “Hiển thị trong bảng chia sẻ”.</li><li>Thêm hành động “Lấy URL từ Đầu vào phím tắt”, sau đó “Mã hóa URL”.</li><li>Thêm hành động Văn bản với địa chỉ website này, nối `?url=` và kết quả đã mã hóa; cuối cùng thêm “Mở URL”.</li><li>Khi xem video, bấm Chia sẻ → chọn phím tắt. Website tự nhận link và kiểm tra.</li></ol>
       <button className="copy-shortcut-btn" onClick={copyShortcutUrl} disabled={!link.trim()}><Clipboard size={16}/>{copied ? 'ĐÃ SAO CHÉP LINK MỞ WEB' : 'SAO CHÉP LINK MỞ WEB VỚI URL NÀY'}</button>
     </section>
 
