@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-import { Upload, Play, Pause, Download, Scissors, SlidersHorizontal, UserRound, RefreshCw, AlertCircle, CheckCircle2, LoaderCircle, Film, X, Smartphone } from 'lucide-react';
+import { Upload, Play, Pause, Download, Scissors, UserRound, RefreshCw, AlertCircle, CheckCircle2, LoaderCircle, Film, X, Smartphone } from 'lucide-react';
 
 type Mode = 'chroma' | 'ai' | 'hybrid';
 const MAX_PREVIEW_EDGE = 960;
@@ -27,14 +27,14 @@ export default function App() {
   const lastRenderAt = useRef(0);
   const lastAiTimestamp = useRef(0);
   const cachedMask = useRef<{ time: number; data: Float32Array; width: number; height: number } | null>(null);
+  const autoKeyColor = useRef<{ r: number; g: number; b: number; kind: 'green' | 'blue' } | null>(null);
+  const seekRaf = useRef<number>(0);
+  const pendingSeek = useRef(0);
+  const lastSeekAt = useRef(0);
 
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState('');
   const [mode, setMode] = useState<Mode>('chroma');
-  const [keyColor, setKeyColor] = useState('#00ff00');
-  const [similarity, setSimilarity] = useState(38);
-  const [softness, setSoftness] = useState(22);
-  const [spill, setSpill] = useState(45);
   const [bg, setBg] = useState('transparent');
   const [busy, setBusy] = useState(false);
   const [aiReady, setAiReady] = useState(false);
@@ -111,13 +111,34 @@ export default function App() {
       }
     }
 
-    const kr = parseInt(keyColor.slice(1, 3), 16);
-    const kg = parseInt(keyColor.slice(3, 5), 16);
-    const kb = parseInt(keyColor.slice(5, 7), 16);
-    const threshold = 35 + similarity * 1.7;
-    const feather = Math.max(4, softness * 1.25);
-    const aiLow = 0.28 + (100 - softness) * 0.0015;
-    const aiHigh = Math.min(0.98, aiLow + 0.28 + softness * 0.002);
+    // Detect green/blue screen automatically from small corner samples once per clip.
+    if (!autoKeyColor.current) {
+      let gr = 0, gg = 0, gb = 0, gn = 0;
+      let br = 0, bgc = 0, bb = 0, bn = 0;
+      const patch = Math.max(4, Math.min(18, Math.floor(Math.min(width, height) * 0.035)));
+      const corners = [[0, 0], [width - patch, 0], [0, height - patch], [width - patch, height - patch]];
+      for (const [ox, oy] of corners) {
+        for (let sy = 0; sy < patch; sy += 2) for (let sx = 0; sx < patch; sx += 2) {
+          const p = ((oy + sy) * width + ox + sx) * 4;
+          const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2];
+          if (g > 65 && g > r * 1.16 && g > b * 1.12) { gr += r; gg += g; gb += b; gn++; }
+          if (b > 65 && b > r * 1.12 && b > g * 1.12) { br += r; bgc += g; bb += b; bn++; }
+        }
+      }
+      if (gn >= 8 || bn >= 8) {
+        autoKeyColor.current = gn >= bn
+          ? { r: gr / gn, g: gg / gn, b: gb / gn, kind: 'green' }
+          : { r: br / bn, g: bgc / bn, b: bb / bn, kind: 'blue' };
+      } else {
+        autoKeyColor.current = { r: 0, g: 255, b: 0, kind: 'green' };
+      }
+    }
+    const key = autoKeyColor.current;
+    const kr = key.r, kg = key.g, kb = key.b;
+    const threshold = 78;
+    const feather = 54;
+    const aiLow = 0.34;
+    const aiHigh = 0.72;
     const thresholdSq = threshold * threshold;
     const outerSq = (threshold + feather) * (threshold + feather);
     for (let y = 0, i = 0; y < height; y++) {
@@ -128,19 +149,27 @@ export default function App() {
         const dr = r - kr, dg = g - kg, db = b - kb;
         const distance = dr * dr + dg * dg + db * db;
         const t = Math.max(0, Math.min(1, (distance - thresholdSq) / (outerSq - thresholdSq)));
-        let alpha = t * t * (3 - 2 * t); // 0 = keyed background, 1 = foreground
+        let alpha = t * t * (3 - 2 * t);
 
         if (mask && (mode === 'ai' || mode === 'hybrid')) {
           const mx = Math.min(maskW - 1, Math.floor(x * maskW / width));
           const confidence = Math.max(0, Math.min(1, mask[my * maskW + mx]));
-          const normalized = Math.max(0, Math.min(1, (confidence - aiLow) / Math.max(0.01, aiHigh - aiLow)));
+          const normalized = Math.max(0, Math.min(1, (confidence - aiLow) / (aiHigh - aiLow)));
           const person = normalized * normalized * (3 - 2 * normalized);
           alpha = mode === 'ai' ? person : alpha * person;
         }
 
-        if (spill > 0 && alpha > 0 && g > r && g > b) {
-          const amount = Math.min(1, (spill / 100) * (1 - alpha) * 1.5);
-          pixels[p + 1] = Math.max(0, g - amount * Math.max(0, g - Math.max(r, b)));
+        // Automatic edge decontamination: remove the detected screen tint from
+        // semi-transparent edge pixels without recolouring the solid subject.
+        if (alpha > 0 && alpha < 0.995) {
+          const edge = (1 - alpha) * 0.92;
+          if (key.kind === 'green') {
+            const excess = Math.max(0, pixels[p + 1] - Math.max(pixels[p], pixels[p + 2]));
+            pixels[p + 1] = Math.max(0, pixels[p + 1] - excess * edge);
+          } else {
+            const excess = Math.max(0, pixels[p + 2] - Math.max(pixels[p], pixels[p + 1]));
+            pixels[p + 2] = Math.max(0, pixels[p + 2] - excess * edge);
+          }
         }
         pixels[p + 3] = Math.round(pixels[p + 3] * alpha);
       }
@@ -152,7 +181,7 @@ export default function App() {
       ctx.fillRect(0, 0, width, height);
       ctx.globalCompositeOperation = 'source-over';
     }
-  }, [mode, keyColor, similarity, softness, spill, bg]);
+  }, [mode, bg]);
 
   const drawOnce = useCallback(() => {
     // Redraw settings without stopping the playback loop; otherwise changing a
@@ -180,7 +209,7 @@ export default function App() {
 
   useEffect(() => {
     drawOnce();
-  }, [mode, keyColor, similarity, softness, spill, bg, drawOnce]);
+  }, [mode, bg, drawOnce]);
 
   useEffect(() => () => {
     stopLoop();
@@ -288,6 +317,7 @@ export default function App() {
     setStatus('Đang nạp video…');
     lastFrame.current = -1;
     cachedMask.current = null;
+    autoKeyColor.current = null;
   }
 
   async function playVideo() {
@@ -307,8 +337,20 @@ export default function App() {
   function seek(value: number) {
     const video = videoRef.current;
     if (!video || !videoReady) return;
-    video.currentTime = value;
+    pendingSeek.current = value;
     setCurrentTime(value);
+    if (seekRaf.current) return;
+    const applySeek = (now: number) => {
+      if (now - lastSeekAt.current < 90) {
+        seekRaf.current = requestAnimationFrame(applySeek);
+        return;
+      }
+      const latest = videoRef.current;
+      if (latest && videoReady) latest.currentTime = pendingSeek.current;
+      lastSeekAt.current = now;
+      seekRaf.current = 0;
+    };
+    seekRaf.current = requestAnimationFrame(applySeek);
   }
 
   async function exportVideo() {
@@ -555,7 +597,7 @@ export default function App() {
         <div className="transport">
           <button className="play" onClick={() => playing ? pauseVideo() : playVideo()} disabled={!videoReady}>{playing ? <Pause size={17}/> : <Play size={17} fill="currentColor"/>}</button>
           <span className="time">{formatTime(currentTime)} / {formatTime(duration)}</span>
-          <input aria-label="Tua video" type="range" min="0" max={duration || 0} step="0.05" value={Math.min(currentTime, duration || 0)} disabled={!videoReady || !duration} onChange={e => seek(Number(e.target.value))}/>
+          <input aria-label="Tua video" type="range" min="0" max={duration || 0} step="0.1" value={Math.min(currentTime, duration || 0)} disabled={!videoReady || !duration} onPointerDown={() => { if (playing) pauseVideo(); }} onTouchStart={() => { if (playing) pauseVideo(); }} onChange={e => seek(Number(e.target.value))}/>
           <label className="icon-btn replace-btn" title="Chọn video khác"><RefreshCw size={16}/><input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" onChange={e => choose(e.target.files?.[0])}/></label>
         </div>
         <div className="fileline"><span><Film size={15}/>{file ? file.name : 'Chưa có video'}</span><span>{file ? (file.size / 1024 / 1024).toFixed(1) + ' MB' : '—'}</span></div>
@@ -563,11 +605,14 @@ export default function App() {
       </div>
 
       <aside className="controls">
-        <div className="section-head"><div><span className="num">02</span><b>BACKGROUND ENGINE</b></div><SlidersHorizontal size={16}/></div>
+        <div className="section-head"><div><span className="num">02</span><b>BACKGROUND ENGINE</b></div><span className="auto-label">AUTO</span></div>
         <div className="mode-tabs"><button className={mode === 'chroma' ? 'active' : ''} onClick={() => setMode('chroma')}>CHROMA KEY</button><button className={mode === 'ai' ? 'active' : ''} onClick={() => { setMode('ai'); if (!aiReady) loadAI(); }}>AI CUTOUT</button><button className={mode === 'hybrid' ? 'active' : ''} onClick={() => { setMode('hybrid'); if (!aiReady) loadAI(); }}>HYBRID</button></div>
         <div className="ai-status"><span className="ai-icon"><UserRound size={17}/></span><div><b>AI PERSON SEGMENTATION</b><small>{aiReady ? 'Model ready · chỉ nhận diện người' : 'Tách người bằng AI · cần Internet, không phải nhận diện mọi vật thể'}</small></div><button onClick={loadAI} disabled={busy || aiReady}>{busy ? <LoaderCircle className="spin" size={16}/> : aiReady ? <CheckCircle2 size={17}/> : <Download size={16}/>}</button></div>
-        <div className="control-group"><div className="group-title">KEY COLOR <span>01</span></div><div className="color-row"><input type="color" value={keyColor} onChange={e => setKeyColor(e.target.value)}/><div><b>{keyColor.toUpperCase()}</b><small>Chọn màu phông cần loại bỏ</small></div><button className="preset" onClick={() => setKeyColor('#00ff00')}>GREEN</button><button className="preset" onClick={() => setKeyColor('#0000ff')}>BLUE</button></div></div>
-        <div className="control-group"><div className="group-title">KEY PARAMETERS <span>02</span></div><Slider label="Similarity" value={similarity} set={setSimilarity} hint="Độ nhạy nhận diện màu"/><Slider label="Edge softness" value={softness} set={setSoftness} hint="Làm mềm đường viền"/><Slider label="Spill suppression" value={spill} set={setSpill} hint="Giảm ám màu xanh trên chủ thể"/></div>
+        <div className="auto-engine">
+          <span className="auto-pulse"></span>
+          <div><b>AUTO EDGE ENGINE</b><small>Tự nhận diện phông xanh / xanh dương, làm mượt viền và khử ám màu theo từng khung hình.</small></div>
+          <strong>AUTO</strong>
+        </div>
         <div className="control-group"><div className="group-title">OUTPUT BACKGROUND <span>03</span></div><div className="bg-options"><button className={bg === 'transparent' ? 'selected' : ''} onClick={() => setBg('transparent')}><span className="checker-mini"/>Transparent</button><button className={bg === '#111827' ? 'selected' : ''} onClick={() => setBg('#111827')}><span style={{background:'#111827'}}/>Dark</button><button className={bg === '#ffffff' ? 'selected' : ''} onClick={() => setBg('#ffffff')}><span style={{background:'#fff'}}/>White</button></div></div>
         {error && <div className="error"><AlertCircle size={16}/>{error}<button onClick={() => setError('')} aria-label="Đóng thông báo"><X size={13}/></button></div>}
         <div className="status">{busy ? <LoaderCircle className="spin" size={15}/> : <CheckCircle2 size={15}/>} {status}</div>
